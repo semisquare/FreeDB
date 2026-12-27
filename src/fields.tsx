@@ -17,6 +17,7 @@ import {
   ChartNoAxesColumn,
 } from "lucide-react";
 import type { Col, Row } from "./data";
+import { Tag } from "./Choices";
 export function format(c: Col) {
   if (/bool/i.test(c.type)) return "复选框";
   if (c.name === "订单金额" || c.name === "单价") return "货币";
@@ -45,15 +46,6 @@ export const icons: Record<string, typeof Hash> = {
   日期: CalendarDays,
   时间戳: Clock3,
   JSON: Braces,
-};
-const tones: Record<string, string> = {
-  已完成: "green",
-  运输中: "blue",
-  待付款: "gold",
-  已取消: "gray",
-  处理中: "purple",
-  已签收: "green",
-  未发货: "gold",
 };
 export function text(v: any): string {
   return v == null
@@ -113,13 +105,7 @@ export function Cell({
         ))}
       </>
     );
-  if (type === "单选" && s)
-    return (
-      <span className={"pill " + (tones[s] || tone)}>
-        <i />
-        {s}
-      </span>
-    );
+  if (type === "单选" && s) return <Tag field={name} value={s} />;
   if (type === "使用者" && s)
     return (
       <span className="person">

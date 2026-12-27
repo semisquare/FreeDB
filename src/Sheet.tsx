@@ -31,6 +31,7 @@ import {
 import type { Col, Row, Mutation } from "./data";
 import type { View } from "./store";
 import { options } from "./Filters";
+import { Picker } from "./Choices";
 type Props = {
   bar: HTMLDivElement | null;
   rows: Row[];
@@ -121,7 +122,7 @@ export default function Sheet({
     extra([]);
     setCut(undefined);
     menu(undefined);
-  }, [page, edit, cols.map((c) => c.name).join("\0"), v.rules, v.sort, v.desc]);
+  }, [page, edit, cols.map((c) => c.name).join("\0"), v.rules, v.sorts]);
   useEffect(() => {
     if (range && (!limit || bounds(range).bottom >= limit)) {
       select(undefined);
@@ -556,6 +557,7 @@ export default function Sheet({
               const n = c.name,
                 Icon = icons[type(c)] || icons.文本;
               const settings = () => open("字段设置", c);
+              const rank = v.sorts?.findIndex((s) => s.field === n) ?? -1;
               return (
                 <th
                   className={n === v.frozen ? "frozen" : ""}
@@ -588,12 +590,11 @@ export default function Sheet({
                   >
                     <Icon />
                     <strong>{n}</strong>
-                    {v.sort === n ? (
-                      v.desc ? (
-                        <ArrowDown />
-                      ) : (
-                        <ArrowUp />
-                      )
+                    {rank >= 0 ? (
+                      <small className="sortRank">
+                        {v.sorts![rank].desc ? <ArrowDown /> : <ArrowUp />}
+                        {rank + 1}
+                      </small>
                     ) : (
                       <ChevronDown />
                     )}
@@ -742,24 +743,15 @@ export default function Sheet({
                       }}
                     >
                       {active ? (
-                        t === "单选" &&
-                        (v.options?.[n] || rows.some((r) => r[n])) ? (
-                          <select
-                            autoFocus
+                        t === "单选" ? (
+                          <Picker
+                            inline
+                            field={n}
+                            label={n}
                             value={draft}
-                            onChange={(e) => commit(p, e.target.value)}
-                            onBlur={() => setInput(undefined)}
-                          >
-                            <option value="">请选择</option>
-                            {options([
-                              ...new Set(
-                                [
-                                  ...(v.options?.[n] || "").split(/[,，]/),
-                                  ...rows.map((r) => text(r[n])),
-                                ].filter(Boolean),
-                              ),
-                            ])}
-                          </select>
+                            onChange={(s) => commit(p, s)}
+                            cancel={() => setInput(undefined)}
+                          />
                         ) : (
                           <input
                             type={t === "日期" ? "date" : "text"}
@@ -951,6 +943,7 @@ export default function Sheet({
               update({
                 rules: {
                   items: [
+                    ...(v.rules?.any ? [v.rules] : v.rules?.items || []),
                     {
                       field: cols[range.a.x].name,
                       op: value(range.a) == null ? "是 NULL" : "等于",

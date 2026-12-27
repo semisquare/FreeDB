@@ -147,6 +147,12 @@ try {
   let emptyTurso = true,
     createdSQL = "";
   await page.route("https://mock.turso.io/**", (route) => {
+    if (route.request().headers().authorization !== "Bearer fake-db-token")
+      return route.fulfill({
+        status: 401,
+        headers: { "access-control-allow-origin": "*" },
+        body: "Invalid token",
+      });
     const requests = route.request().postDataJSON()?.requests || [];
     const results = requests.map(({ type, stmt }) => {
       if (type === "close") return { type: "ok", response: { type: "close" } };
@@ -197,7 +203,6 @@ try {
   await btn("Turso").click();
   await page.locator("[name=url]").fill("libsql://mock.turso.io");
   await page.locator("[name=token]").fill("fake-db-token");
-  await page.locator("[name=pass]").fill("local-test-only");
   await btn("连接并打开").click();
   await page.getByText("已连接，暂无可显示的普通表").waitFor();
   await page
@@ -212,8 +217,7 @@ try {
     /CREATE TABLE "tasks"[\s\S]*"_id" INTEGER PRIMARY KEY AUTOINCREMENT[\s\S]*"名称" TEXT/,
   );
   await page.reload();
-  await page.locator("[name=pass]").fill("local-test-only");
-  await btn("连接并打开").click();
+  assert.equal(await page.locator("[name=pass]").count(), 0);
   await page
     .getByText("Turso 模拟记录")
     .waitFor()
@@ -221,6 +225,94 @@ try {
       console.log(await page.locator(".error").allTextContents());
       throw e;
     });
+  assert.equal(
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve) => {
+        const req = indexedDB.open("freedb.workspace");
+        req.onsuccess = () => resolve(req.result);
+      });
+      const rows = await new Promise((resolve) => {
+        const req = db.transaction("sources").objectStore("sources").getAll();
+        req.onsuccess = () => resolve(req.result);
+      });
+      db.close();
+      const s = rows.find((r) => r.kind === "Turso");
+      return (
+        s.saved.key.extractable === false &&
+        s.saved.data instanceof ArrayBuffer &&
+        !JSON.stringify(s).includes("fake-db-token")
+      );
+    }),
+    true,
+  );
+  await page
+    .locator(".source")
+    .filter({ hasText: "Turso" })
+    .locator(".icon")
+    .click();
+  await btn("更换 Token").click();
+  assert.equal(await page.locator("[name=token]").inputValue(), "");
+  await page.locator("[name=token]").fill("invalid-token");
+  await btn("连接并打开").click();
+  await page.locator("dialog .error").waitFor();
+  await page.reload();
+  await page.getByText("Turso 模拟记录").waitFor();
+  // Simulate a pre-0.2.1 connection protected by a local password.
+  await page.evaluate(async () => {
+    const encode = (s) => new TextEncoder().encode(s);
+    const salt = crypto.getRandomValues(new Uint8Array(16)),
+      iv = crypto.getRandomValues(new Uint8Array(12));
+    const pass = await crypto.subtle.importKey(
+      "raw",
+      encode("local-test-only"),
+      "PBKDF2",
+      false,
+      ["deriveKey"],
+    );
+    const k = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, hash: "SHA-256", iterations: 600000 },
+      pass,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt"],
+    );
+    const data = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      k,
+      encode("fake-db-token"),
+    );
+    const db = await new Promise((resolve) => {
+      const req = indexedDB.open("freedb.workspace");
+      req.onsuccess = () => resolve(req.result);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("sources", "readwrite"),
+        store = tx.objectStore("sources"),
+        req = store.getAll();
+      req.onsuccess = () => {
+        const source = req.result.find((s) => s.kind === "Turso");
+        delete source.saved;
+        store.put({ ...source, vault: { iv, salt, data } });
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = reject;
+    });
+    db.close();
+  });
+  await page.reload();
+  await page.locator("[name=pass]").fill("local-test-only");
+  await btn("连接并打开").click();
+  await page.getByText("Turso 模拟记录").waitFor();
+  await page.reload();
+  await page.getByText("Turso 模拟记录").waitFor();
+  await page
+    .locator(".source")
+    .filter({ hasText: "Turso" })
+    .locator(".icon")
+    .click();
+  await btn("忘记加密凭证").click();
+  await page.reload();
+  await page.locator("[name=token]").waitFor();
   const phone = await browser.newPage({
     viewport: { width: 375, height: 812 },
     hasTouch: true,
@@ -229,6 +321,16 @@ try {
   phone.setDefaultTimeout(8000);
   await phone.goto(base);
   await phone.getByText("共 128 条记录").waitFor();
+  await phone.getByLabel("每页条数").tap();
+  const bounds = await phone.locator(".pickMenu").boundingBox();
+  assert.ok(
+    bounds.x >= 0 &&
+      bounds.x + bounds.width <= 375 &&
+      bounds.y >= 0 &&
+      bounds.y + bounds.height <= 812,
+  );
+  await phone.getByRole("option", { name: "10 条 / 页", exact: true }).tap();
+  await phone.getByText("1 / 13", { exact: true }).waitFor();
   await phone.locator("td").nth(1).tap();
   await phone.getByRole("heading", { name: "记录详情" }).waitFor();
   await phone.getByLabel("关闭", { exact: true }).tap();

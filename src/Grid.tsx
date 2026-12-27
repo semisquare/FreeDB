@@ -36,7 +36,8 @@ import { prefs, key, type View } from "./store";
 import type { Adapter, Col, Row, Mutation } from "./data";
 import { field, type Change, type Field } from "./schema";
 import { convert, format, icons, text } from "./fields";
-import { FilterEditor, summary, options } from "./Filters";
+import { FilterEditor, summary, options, SortEditor } from "./Filters";
+import { Choices, Picker, RecordChoice, OptionEditor } from "./Choices";
 import { Cards, CardSettings } from "./Cards";
 import Sheet from "./Sheet";
 const Dashboard = lazy(() => import("./Chart"));
@@ -130,7 +131,7 @@ export default function Grid({
   const list = (c: Col) => [
     ...new Set(
       [
-        ...(v.options?.[c.name] || "").split(/[,，]/),
+        ...(v.options?.[c.name] || "").split(/[,，]/).map((x) => x.trim()),
         ...rows.map((r) => text(r[c.name])),
       ].filter(Boolean),
     ),
@@ -163,7 +164,12 @@ export default function Grid({
               .filter((x) => x.pk && x.name === "_id")
               .map((x) => x.name);
           if (c.every((x) => view.hidden?.includes(x.name))) view.hidden = [];
-          if (!c.some((x) => x.name === view.sort)) view.sort = "";
+          view.sorts = (
+            view.sorts ??
+            (view.sort ? [{ field: view.sort, desc: !!view.desc }] : [])
+          ).filter((s) => c.some((x) => x.name === s.field));
+          delete view.sort;
+          delete view.desc;
         }
         preferred.current = p?.preferred;
         const i = initial.findIndex(
@@ -188,10 +194,11 @@ export default function Grid({
       clearTimeout(timer.current);
     };
   }, []);
+  const pendingView = useRef<Promise<unknown>>();
   function persist(items: View[], i: number) {
     setViews(items);
     setIndex(i);
-    return prefs
+    pendingView.current = prefs
       .put({
         id: k,
         views: items,
@@ -199,9 +206,10 @@ export default function Grid({
         preferred: preferred.current,
       })
       .catch(() => toast("保存视图失败，请检查本机空间"));
+    return pendingView.current;
   }
   function update(part: View) {
-    if (["rules", "size", "sort", "desc"].some((n) => n in part)) setPage(0);
+    if (["rules", "size", "sorts"].some((n) => n in part)) setPage(0);
     return persist(
       views.map((x, i) => (i === index ? { ...x, ...part } : x)),
       index,
@@ -234,8 +242,9 @@ export default function Grid({
     clearTimeout(timer.current);
     if (!search && !position.current)
       prefs.put({ id: k + ":scroll", view: v.name, page, x: 0, y: 0 });
-    db.read(table, cols, v, page, search)
-      .then((r) => {
+    // Do not report the new result count before its view settings are durable.
+    Promise.all([db.read(table, cols, v, page, search), pendingView.current])
+      .then(([r]) => {
         if (!live) return;
         setRows(r.rows);
         setCount(r.count);
@@ -259,7 +268,7 @@ export default function Grid({
     return () => {
       live = false;
     };
-  }, [cols, index, page, size, search, v.rules, v.sort, v.desc, revision]);
+  }, [cols, index, page, size, search, v.rules, v.sorts, revision]);
   function open(m: string, c?: Col, r?: Row) {
     if (saving) return;
     setModal(m);
@@ -393,10 +402,10 @@ export default function Grid({
       const base = {
         formats: v.formats,
         options: v.options,
+        colors: v.colors,
         hidden: v.hidden,
         rules: f.has("inherit") ? v.rules : undefined,
-        sort: f.has("inherit") ? v.sort : undefined,
-        desc: f.has("inherit") ? v.desc : undefined,
+        sorts: f.has("inherit") ? v.sorts : undefined,
       };
       choose([...views, { ...base, name, mode: m }], views.length);
     } else {
@@ -415,7 +424,20 @@ export default function Grid({
       setSaveError("请输入字段名称");
       return;
     }
+    const values = String(f.get("options") || "").split(",");
+    if (
+      choice === "单选" &&
+      values.length > 1 &&
+      (values.includes("") || new Set(values).size !== values.length)
+    ) {
+      setSaveError("选项名不能为空或重复");
+      return;
+    }
     const patch = {
+      colors: {
+        ...v.colors,
+        [name]: JSON.parse(String(f.get("colors") || "{}")),
+      },
       formats: { ...v.formats, [name]: choice },
       options: { ...v.options, [name]: String(f.get("options") || "") },
       width: { ...v.width, [name]: Number(f.get("width")) },
@@ -443,7 +465,13 @@ export default function Grid({
     cards = mode === "卡片" || board;
   const filter = summary(v.rules);
   return (
-    <>
+    <Choices.Provider
+      value={Object.fromEntries(
+        cols
+          .filter((c) => type(c) === "单选")
+          .map((c) => [c.name, { items: list(c), colors: v.colors?.[c.name] }]),
+      )}
+    >
       <div className="heading">
         <h1>{table}</h1>
         <button className="icon" aria-label="收藏" onClick={toggleStar}>
@@ -554,7 +582,9 @@ export default function Grid({
               key={x}
               className={
                 "tool " +
-                ((i === 0 && filter) || (i === 1 && v.sort) ? "teal" : "")
+                ((i === 0 && filter) || (i === 1 && v.sorts?.length)
+                  ? "teal"
+                  : "")
               }
               aria-label={x}
               onClick={() => open(x)}
@@ -585,7 +615,8 @@ export default function Grid({
             return (
               label && (
                 <span key={i} style={{ display: "flex", alignItems: "center" }}>
-                  {i > 0 && (v.rules?.any ? "或" : "且")}
+                  {!!summary({ items: v.rules!.items.slice(0, i) }) &&
+                    (v.rules?.any ? "或" : "且")}
                   <button onClick={() => open("筛选")}>{label}</button>
                   <button
                     aria-label={"移除 " + label}
@@ -717,17 +748,12 @@ export default function Grid({
             (p) => p.scope === "当前页" || p.scope === "勾选记录",
           )) && (
           <>
-            <select
-              aria-label="每页条数"
-              value={size}
-              onChange={(e) => update({ size: +e.target.value })}
-            >
-              {[10, 20, 50, 100, 200].map((n) => (
-                <option value={n} key={n}>
-                  {n} 条 / 页
-                </option>
-              ))}
-            </select>
+            <Picker
+              label="每页条数"
+              value={String(size)}
+              items={["10", "20", "50", "100", "200"]}
+              onChange={(n) => update({ size: +n })}
+            />
             <button
               disabled={!page || saving}
               aria-label="上一页"
@@ -851,35 +877,14 @@ export default function Grid({
             </form>
           )}
           {modal === "排序" && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget);
-                update({
-                  sort: String(f.get("sort")),
-                  desc: f.get("desc") === "1",
-                });
+            <SortEditor
+              names={names}
+              initial={v.sorts}
+              apply={(sorts) => {
+                update({ sorts });
                 close();
               }}
-            >
-              <select name="sort" defaultValue={v.sort}>
-                {options(names)}
-              </select>
-              <select name="desc" defaultValue={+!!v.desc}>
-                <option value="0">升序</option>
-                <option value="1">降序</option>
-              </select>
-              <button className="primary">应用</button>
-              <button
-                type="button"
-                onClick={() => {
-                  update({ sort: "", desc: false });
-                  close();
-                }}
-              >
-                清除排序
-              </button>
-            </form>
+            />
           )}
           {modal === "字段" && (
             <div className="stack">
@@ -990,7 +995,13 @@ export default function Grid({
                   {options(Object.keys(icons))}
                 </select>
               </label>
-              {["单选", "多选"].includes(choice) && (
+              {choice === "单选" && (
+                <OptionEditor
+                  items={col ? list(col) : []}
+                  colors={col ? v.colors?.[col.name] : undefined}
+                />
+              )}
+              {choice === "多选" && (
                 <label>
                   选项（逗号分隔）
                   <input
@@ -1021,7 +1032,15 @@ export default function Grid({
                         type="button"
                         key={x}
                         onClick={() => {
-                          update({ sort: col.name, desc: !!i });
+                          const sorts = [...(v.sorts || [])];
+                          const rank = sorts.findIndex(
+                            (s) => s.field === col.name,
+                          );
+                          sorts[rank < 0 ? sorts.length : rank] = {
+                            field: col.name,
+                            desc: !!i,
+                          };
+                          update({ sorts });
                           close();
                         }}
                       >
@@ -1091,11 +1110,8 @@ export default function Grid({
                   <label key={c.name}>
                     {c.name}
                     {c.pk ? " · 主键" : ""}
-                    {t === "单选" && list(c).length ? (
-                      <select {...props}>
-                        <option value="">请选择</option>
-                        {options(list(c))}
-                      </select>
+                    {t === "单选" ? (
+                      <RecordChoice field={c.name} {...props} />
                     ) : t === "长文本" ? (
                       <textarea {...props} />
                     ) : (
@@ -1131,6 +1147,6 @@ export default function Grid({
           {saveError && <div className="error">{saveError}</div>}
         </Dialog>
       )}
-    </>
+    </Choices.Provider>
   );
 }

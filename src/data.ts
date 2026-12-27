@@ -1,5 +1,5 @@
 import wasm from "sql.js/dist/sql-wasm.wasm?url";
-import { files, tokens, type Source, type View, type Panel } from "./store";
+import { files, type Source, type View, type Panel } from "./store";
 import { seed } from "./sample";
 import { statement, type Change } from "./schema";
 import { quote, where, aggregate } from "./query";
@@ -92,12 +92,12 @@ export async function connect(
   s: Source,
   bytes?: Uint8Array,
   create?: { name: string; fields: string[] },
+  authToken?: string,
 ): Promise<Adapter> {
   let run: (sql: string, args?: any[]) => Promise<Row[]>,
     write: (queries: Query[], ddl?: boolean) => Promise<void>,
     close: () => void;
   if (s.kind === "Turso") {
-    const authToken = tokens.get(s.id);
     if (!authToken) throw Error("请先解锁连接");
     const { createClient } = await import("@libsql/client/web");
     const client = createClient({
@@ -271,9 +271,14 @@ export async function connect(
       const size = v.size || 20,
         { sql, args } = where(c, search, v.rules);
       const from = ` FROM ${quote(t)}` + sql;
-      const order = v.sort
-        ? ` ORDER BY ${quote(v.sort)} ${v.desc ? "DESC" : "ASC"}`
-        : "";
+      const terms = (v.sorts || [])
+        .filter((s) => c.some((x) => x.name === s.field))
+        .map((s) => `${quote(s.field)} ${s.desc ? "DESC" : "ASC"}`);
+      if (terms.length)
+        for (const x of c)
+          if (x.pk && !v.sorts?.some((s) => s.field === x.name))
+            terms.push(quote(x.name));
+      const order = terms.length ? " ORDER BY " + terms.join(", ") : "";
       const count = Number(
         (await run("SELECT count(*) AS n" + from, args))[0].n,
       );

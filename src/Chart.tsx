@@ -25,7 +25,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Dialog } from "./main";
-import { Rules, options } from "./Filters";
+import { Rules, options, incomplete } from "./Filters";
 import { aggregates } from "./query";
 import type { Adapter, Col, Row } from "./data";
 import type { Panel, View } from "./store";
@@ -436,6 +436,7 @@ export default function Dashboard({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (incomplete(draft.rules)) return;
               put(draft);
               set(undefined);
             }}
@@ -577,7 +578,9 @@ export default function Dashboard({
                 整行
               </label>
             </div>
-            <button className="primary">保存图表</button>
+            <button className="primary" disabled={incomplete(draft.rules)}>
+              保存图表
+            </button>
           </form>
         </Dialog>
       )}

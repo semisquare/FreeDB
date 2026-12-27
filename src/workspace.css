@@ -432,3 +432,143 @@ textarea {
     min-height: 40px;
   }
 }
+input[name="token"]::-ms-reveal {
+  display: none;
+}
+.pickTrigger {
+  justify-content: space-between;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  padding: 5px 8px;
+  min-height: 32px;
+  gap: 5px;
+}
+.pickTrigger .pill,
+.pickMenu .pill {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
+}
+.pickTrigger svg {
+  width: 14px;
+  color: var(--muted);
+}
+.pickMenu {
+  position: fixed;
+  z-index: 1000;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
+  box-shadow: 0 6px 24px #13243626;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px;
+}
+.pickMenu button {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 5px 8px;
+}
+.pickMenu [aria-selected="true"] {
+  color: var(--teal);
+  background: var(--mint);
+}
+.pickMenu .customChoice,
+.choiceRow,
+.ruleOrder,
+.ruleOrder span,
+.sortRank {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.customChoice {
+  border-top: 1px solid var(--line);
+  padding: 5px 2px 1px;
+  position: sticky;
+  bottom: 0;
+  background: var(--bg);
+}
+.customChoice input {
+  width: 100%;
+  padding: 6px;
+}
+.customChoice button,
+.choiceRow button,
+.ruleOrder button {
+  flex: none;
+  padding: 4px;
+  width: 28px;
+}
+.choiceRow select {
+  width: 62px;
+  flex: none;
+  padding: 6px;
+}
+.choiceRow input {
+  padding: 6px;
+}
+.choiceRow,
+.optionEditor small {
+  display: flex;
+  margin: 6px 0;
+}
+.ordered {
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 8px;
+  margin-top: 8px;
+}
+.ordered .clause {
+  margin: 4px 0 0;
+}
+.ordered .rules {
+  padding: 5px;
+}
+.ruleOrder span {
+  cursor: grab;
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ruleOrder button {
+  color: var(--muted);
+}
+.sortRank {
+  color: var(--teal);
+  font-size: 11px;
+  gap: 0;
+}
+.clause .pickTrigger {
+  flex: 1 0 100%;
+}
+.sheet td[data-pos] > .pickTrigger {
+  pointer-events: auto;
+  width: 100%;
+  padding: 2px;
+}
+dialog:has(.ordered) {
+  width: min(530px, 95vw);
+}
+@media (max-width: 600px) {
+  footer .pickTrigger {
+    padding: 4px;
+    gap: 2px;
+  }
+  footer > span:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pickMenu button {
+    min-height: 40px;
+  }
+  .pickMenu input {
+    font-size: 16px;
+  }
+}

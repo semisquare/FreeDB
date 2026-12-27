@@ -5,8 +5,11 @@ export type Source = {
   kind: "SQLite" | "Turso";
   url?: string;
   vault?: { salt: Uint8Array; iv: Uint8Array; data: ArrayBuffer };
+  saved?: { key: CryptoKey; iv: Uint8Array; data: ArrayBuffer };
 };
 export type View = {
+  sorts?: { field: string; desc: boolean }[];
+  colors?: Record<string, Record<string, string>>;
   name?: string;
   rules?: Group;
   cards?: CardConfig;
@@ -146,7 +149,10 @@ export async function adjustView(
           if (panel.group === column) panel.group = rename || "";
           if (panel.metric === column) panel.metric = rename || "";
         }
-        for (const prop of ["width", "options", "formats"] as const) {
+        view.sorts = view.sorts
+          ?.filter((s) => s.field !== column || rename)
+          .map((s) => (s.field === column ? { ...s, field: rename! } : s));
+        for (const prop of ["width", "options", "formats", "colors"] as const) {
           const obj = view[prop];
           if (!obj || !Object.hasOwn(obj, column)) continue;
           view[prop] = Object.fromEntries(
@@ -183,7 +189,6 @@ export async function adjustView(
     }
   });
 }
-export const tokens = new Map<string, string>();
 async function derive(pass: string, salt: Uint8Array) {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -200,15 +205,31 @@ async function derive(pass: string, salt: Uint8Array) {
     ["encrypt", "decrypt"],
   );
 }
-export async function seal(token: string, pass: string) {
-  const salt = crypto.getRandomValues(new Uint8Array(16)),
-    iv = crypto.getRandomValues(new Uint8Array(12));
+const binding = (s: Source) =>
+  new TextEncoder().encode(JSON.stringify([s.id, s.url]));
+export async function seal(token: string, s: Source) {
+  const key = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
-    await derive(pass, salt),
+    { name: "AES-GCM", iv, additionalData: binding(s) },
+    key,
     new TextEncoder().encode(token),
   );
-  return { salt, iv, data };
+  return { key, iv, data };
+}
+export async function restore(s: Source) {
+  const { key, iv, data } = s.saved!;
+  return new TextDecoder().decode(
+    await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv, additionalData: binding(s) },
+      key,
+      data,
+    ),
+  );
 }
 export async function unlock(source: Source, pass: string) {
   const { iv, salt, data } = source.vault!;

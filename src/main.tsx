@@ -38,7 +38,7 @@ import {
   removeSource,
   seal,
   sources,
-  tokens,
+  restore,
   unlock,
   usage,
   type Source,
@@ -170,6 +170,7 @@ function App() {
       setError("");
     }
   };
+  const [closingTabs, setClosingTabs] = useState(false);
   function choose(s: Source, t: string, opened = tabs) {
     if (t && !active.current?.tables.includes(t)) {
       toast("找不到此表，请刷新表列表");
@@ -182,17 +183,22 @@ function App() {
     setError("");
     const items = t && !opened.includes(t) ? [...opened, t] : opened;
     setTabs(items);
+    const closing = !t && !!active.current?.tables.length;
+    setClosingTabs(closing);
     prefs
-      .put({
-        id: "tabs/" + s.id,
-        items,
-        active: t,
-        closed: !t && !!active.current?.tables.length,
-      })
-      .catch(() => toast("无法保存标签页"));
-    prefs
-      .put({ id: "last", idSource: s.id, table: t })
-      .catch(() => toast("工作区保存失败"));
+      .bulkPut([
+        {
+          id: "tabs/" + s.id,
+          items,
+          active: t,
+          closed: closing,
+        },
+        { id: "last", idSource: s.id, table: t },
+      ])
+      .catch(() => toast("工作区保存失败"))
+      .finally(() => {
+        if (closing) setClosingTabs(false);
+      });
   }
   async function open(
     s: Source,
@@ -200,17 +206,29 @@ function App() {
     fresh = false,
     file?: Uint8Array,
     create?: { name: string; fields: string[] },
+    credential?: string,
   ) {
     if (saving || busy) return;
-    if (s.kind !== "SQLite" && !tokens.has(s.id)) {
+    if (s.kind !== "SQLite" && !credential && !s.saved) {
       pendingTable.current = t;
       show("解锁连接", s);
       return;
     }
     setBusy(true);
     setError("");
+    let candidate: Adapter | undefined;
     try {
-      const a = await connect(s, file, create);
+      if (s.saved && !credential) {
+        try {
+          credential = await restore(s);
+        } catch {
+          pendingTable.current = t;
+          show("解锁连接", s);
+          setError("无法读取本机凭证，请重新输入 Token");
+          return;
+        }
+      }
+      const a = (candidate = await connect(s, file, create, credential));
       const saved = await prefs.get("tabs/" + s.id);
       const opened: string[] =
         saved?.items.filter((n: string) => a.tables.includes(n)) || [];
@@ -228,6 +246,7 @@ function App() {
       }
       active.current?.close();
       active.current = a;
+      candidate = undefined;
       setCurrent(s);
       setDb(a);
       choose(s, next, opened);
@@ -235,12 +254,13 @@ function App() {
       setRefresh((r) => r + 1);
       setModal("");
     } catch (e) {
-      if (fresh) {
-        tokens.delete(s.id);
+      candidate?.close();
+      if (fresh && s.kind === "SQLite") {
         await files.delete(s.id);
       }
-      if (modal === "解锁连接") tokens.delete(s.id);
-      setError(describe(e));
+      setError(
+        credential ? describe(e).replaceAll(credential, "••••••") : describe(e),
+      );
     } finally {
       setBusy(false);
     }
@@ -251,15 +271,24 @@ function App() {
     try {
       const val = (k: string) => String(f.get(k) || "").trim();
       if (modal === "解锁连接" && target) {
-        tokens.set(
-          target.id,
-          target.vault ? await unlock(target, val("pass")) : val("token"),
-        );
+        const token = target.vault
+          ? await unlock(target, val("pass"))
+          : val("token");
+        if (!token) throw Error("请输入 Token");
+        const updated = {
+          ...target,
+          vault: undefined,
+          saved: await seal(token, target),
+        };
         const last = await prefs.get("last");
         await open(
-          target,
+          updated,
           pendingTable.current ||
             (last?.idSource === target.id ? last.table : undefined),
+          true,
+          undefined,
+          undefined,
+          token,
         );
         return;
       }
@@ -288,12 +317,9 @@ function App() {
         );
       } else {
         s.url = endpoint(kind, val("url"));
-        if (val("pass")) {
-          if (val("pass").length < 8) throw Error("本地密码至少 8 位");
-          s.vault = await seal(val("token"), val("pass"));
-        }
-        tokens.set(s.id, val("token"));
-        await open(s, undefined, true);
+        if (!val("token")) throw Error("请输入 Token");
+        s.saved = await seal(val("token"), s);
+        await open(s, undefined, true, undefined, undefined, val("token"));
       }
     } catch (e) {
       setError(describe(e));
@@ -332,7 +358,6 @@ function App() {
     )
       return;
     await removeSource(s.id);
-    tokens.delete(s.id);
     const items = stars.filter((k) => !k.startsWith(s.id + ":"));
     setStars(items);
     await prefs.put({ id: "stars", items });
@@ -399,6 +424,7 @@ function App() {
           view.width = { ...view.width, [n]: patch.width![n] };
           view.formats = { ...view.formats, [n]: patch.formats![n] };
           view.options = { ...view.options, [n]: patch.options![n] };
+          view.colors = { ...view.colors, [n]: patch.colors?.[n] || {} };
           await prefs.put(entry).catch(() => toast("显示格式保存失败"));
         }
       }
@@ -622,9 +648,11 @@ function App() {
         {current && db && !table ? (
           <div className="empty noTable">
             <h2>
-              {db.tables.length
-                ? "没有打开的标签页"
-                : "已连接，暂无可显示的普通表"}
+              {closingTabs
+                ? "正在保存标签页…"
+                : db.tables.length
+                  ? "没有打开的标签页"
+                  : "已连接，暂无可显示的普通表"}
             </h2>
             <p>
               {db.tables.length
@@ -954,16 +982,6 @@ function App() {
                           autoComplete="new-password"
                         />
                       </label>
-                      <label>
-                        本地加密密码（可选）
-                        <input
-                          name="pass"
-                          type="password"
-                          autoComplete="new-password"
-                          minLength={8}
-                          placeholder="留空则仅在当前页面保留凭证"
-                        />
-                      </label>
                     </div>
                   )}
                 </>
@@ -977,9 +995,16 @@ function App() {
                       autoFocus
                       required
                       name={target.vault ? "pass" : "token"}
+                      autoComplete="new-password"
                     />
                   </label>
                 )
+              )}
+              {(modal === "解锁连接" || kind === "Turso") && (
+                <p>
+                  连接成功后将加密保存
+                  Token。本浏览器以后会自动连接，请仅在私人设备使用。
+                </p>
               )}
               <p>
                 <LockKeyhole />{" "}
@@ -1026,14 +1051,38 @@ function App() {
                   下载数据库
                 </button>
               )}
-              {target.vault && (
+              {target.kind === "Turso" && (
+                <button
+                  className="outline"
+                  onClick={() => {
+                    pendingTable.current = undefined;
+                    show("解锁连接", {
+                      ...target,
+                      vault: undefined,
+                      saved: undefined,
+                    });
+                  }}
+                >
+                  更换 Token
+                </button>
+              )}
+              {(target.vault || target.saved) && (
                 <button
                   className="outline"
                   onClick={async () => {
-                    await sources.update(target.id, { vault: undefined });
+                    await sources.update(target.id, {
+                      vault: undefined,
+                      saved: undefined,
+                    });
+                    if (current?.id === target.id) {
+                      active.current?.close();
+                      active.current = undefined;
+                      setCurrent(undefined);
+                      setDb(undefined);
+                    }
                     setList(await available());
                     close();
-                    toast("已移除保存的凭证，刷新后需重新输入");
+                    toast("已移除保存的凭证，下次连接需重新输入");
                   }}
                 >
                   忘记加密凭证

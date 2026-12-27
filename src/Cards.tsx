@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useContext } from "react";
+import { Choices, Tag } from "./Choices";
 import { Cell, text } from "./fields";
 import { options } from "./Filters";
 import type { Col, Row } from "./data";
@@ -114,6 +115,13 @@ export function Cards({
   board: boolean;
 }) {
   const groups = new Map<any, Row[]>();
+  const catalog = useContext(Choices);
+  const display = (field: string, value: any) =>
+    catalog[field] && text(value) ? (
+      <Tag field={field} value={text(value)} />
+    ) : (
+      text(value)
+    );
   for (const r of rows) {
     const key = group ? r[group] : "";
     if (!groups.has(key)) groups.set(key, []);
@@ -137,7 +145,7 @@ export function Cards({
         >
           {group && (
             <h3>
-              {text(value) || "未填写"} <small>{list.length}</small>
+              {display(group, value) || "未填写"} <small>{list.length}</small>
             </h3>
           )}
           <div
@@ -177,8 +185,8 @@ export function Cards({
                     }}
                   />
                 )}
-                <b>{text(r[title]) || "未命名"}</b>
-                {cfg.sub && <small>{text(r[cfg.sub])}</small>}
+                <b>{display(title, r[title]) || "未命名"}</b>
+                {cfg.sub && <small>{display(cfg.sub, r[cfg.sub])}</small>}
                 {cols
                   .filter(
                     (c) =>

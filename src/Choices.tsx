@@ -1,0 +1,384 @@
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { Check, ChevronDown, ArrowUp, ArrowDown, Plus, X } from "lucide-react";
+
+type Catalog = { items: string[]; colors?: Record<string, string> };
+export const Choices = createContext<Record<string, Catalog>>({});
+const tones = new Map(
+  Object.entries({
+    已完成: "green",
+    运输中: "blue",
+    待付款: "gold",
+    已取消: "gray",
+    处理中: "purple",
+    已签收: "green",
+    未发货: "gold",
+  }),
+);
+const palette = ["purple", "blue", "green", "gold", "pink", "cyan", "gray"];
+const tone = (s: string) =>
+  tones.get(s) || palette[(s.charCodeAt(s.length - 1) || 0) % 6];
+export function Tag({ field, value }: { field: string; value: string }) {
+  const colors = useContext(Choices)[field]?.colors;
+  const color =
+    colors && Object.hasOwn(colors, value) ? colors[value] : tone(value);
+  return (
+    <span className={"pill " + color}>
+      <i />
+      {value}
+    </span>
+  );
+}
+
+type Props = {
+  label: string;
+  field?: string;
+  value: string;
+  items?: string[];
+  onChange: (s: string) => void;
+  disabled?: boolean;
+  inline?: boolean;
+  cancel?: () => void;
+  filter?: boolean;
+};
+export function Picker({
+  label,
+  field,
+  value,
+  items,
+  onChange,
+  disabled,
+  inline,
+  cancel,
+  filter,
+}: Props) {
+  const catalog = useContext(Choices);
+  const choices = items || catalog[field!]?.items || [];
+  const [open, setOpen] = useState(!!inline);
+  const [draft, setDraft] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null),
+    menu = useRef<HTMLDivElement>(null);
+  const [host, setHost] = useState<Element>();
+  useLayoutEffect(() => {
+    setHost(trigger.current!.closest("dialog") || document.body);
+  }, []);
+  function close() {
+    setOpen(false);
+    cancel?.();
+  }
+  function choose(s: string) {
+    onChange(s);
+    setDraft("");
+    if (!inline) {
+      setOpen(false);
+      trigger.current?.focus();
+    }
+  }
+  useLayoutEffect(() => {
+    if (!open || !host) return;
+    const el = menu.current!,
+      anchor = trigger.current!;
+    function position() {
+      const rect = anchor.getBoundingClientRect(),
+        vp = window.visualViewport;
+      const x = (vp?.offsetLeft || 0) + 8,
+        y = (vp?.offsetTop || 0) + 8;
+      const right = x + (vp?.width || innerWidth) - 16,
+        bottom = y + (vp?.height || innerHeight) - 16;
+      const above = rect.top - y - 5,
+        below = bottom - rect.bottom - 5;
+      const width = Math.min(
+        right - x,
+        Math.max(field ? 202 : 132, rect.width),
+      );
+      const up =
+        above > below && (!field || below < Math.min(300, el.scrollHeight + 4));
+      Object.assign(el.style, {
+        width: width + "px",
+        maxHeight: Math.max(0, Math.min(320, up ? above : below)) + "px",
+        left: Math.max(x, Math.min(rect.left, right - width)) + "px",
+      });
+      el.style.top =
+        Math.max(
+          y,
+          Math.min(
+            bottom - el.offsetHeight,
+            up ? rect.top - 5 - el.offsetHeight : rect.bottom + 5,
+          ),
+        ) + "px";
+    }
+    position();
+    const active =
+      el.querySelector<HTMLElement>("[aria-selected=true]") ||
+      el.querySelector<HTMLElement>("button,input");
+    active?.focus({ preventScroll: true });
+    if (active)
+      el.scrollTop = Math.max(0, active.offsetTop - el.clientHeight / 2);
+    const outside = (e: Event) => {
+      if (!el.contains(e.target as Node) && !anchor.contains(e.target as Node))
+        close();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    window.addEventListener("scroll", position, true);
+    window.addEventListener("resize", position);
+    window.visualViewport?.addEventListener("resize", position);
+    window.visualViewport?.addEventListener("scroll", position);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+      window.removeEventListener("scroll", position, true);
+      window.removeEventListener("resize", position);
+      window.visualViewport?.removeEventListener("resize", position);
+      window.visualViewport?.removeEventListener("scroll", position);
+    };
+  }, [open, host]);
+  const display = (s: string) =>
+    field ? (
+      s ? (
+        <Tag field={field} value={s} />
+      ) : (
+        <small>请选择</small>
+      )
+    ) : (
+      s + " 条 / 页"
+    );
+  return (
+    <>
+      <button
+        ref={trigger}
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        type="button"
+        disabled={disabled}
+        className="pickTrigger"
+        onClick={() => (open ? close() : setOpen(true))}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        {display(value)}
+        <ChevronDown />
+      </button>
+      {host &&
+        open &&
+        createPortal(
+          <div
+            className="pickMenu"
+            ref={menu}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") {
+                e.preventDefault();
+                trigger.current?.focus();
+                close();
+              }
+              if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+                e.preventDefault();
+                const elements = Array.from(
+                  menu.current!.querySelectorAll<HTMLElement>(
+                    "button:not(:disabled),input",
+                  ),
+                );
+                elements[
+                  (elements.indexOf(document.activeElement as HTMLElement) +
+                    (e.key === "ArrowDown" ? 1 : -1) +
+                    elements.length) %
+                    elements.length
+                ]?.focus();
+              }
+            }}
+          >
+            <div role="listbox" aria-label={label}>
+              {choices.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="option"
+                  aria-selected={s === value}
+                  onClick={() => choose(s)}
+                >
+                  {display(s)}
+                  {s === value && <Check />}
+                </button>
+              ))}
+            </div>
+            {field && (
+              <>
+                {value && !filter && (
+                  <button type="button" onClick={() => choose("")}>
+                    清空选择
+                  </button>
+                )}
+                <div className="customChoice">
+                  <input
+                    aria-label={filter ? "自定义筛选值" : "新建选项"}
+                    placeholder={filter ? "输入其他值" : "新建选项"}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        if (draft.trim()) choose(draft.trim());
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="使用输入值"
+                    disabled={!draft.trim()}
+                    onClick={() => choose(draft.trim())}
+                  >
+                    <Plus />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>,
+          host,
+        )}
+    </>
+  );
+}
+export function RecordChoice({
+  field,
+  name,
+  defaultValue,
+  disabled,
+}: {
+  field: string;
+  name: string;
+  defaultValue: string;
+  disabled: boolean;
+}) {
+  const [value, set] = useState(defaultValue);
+  return (
+    <>
+      <input type="hidden" name={name} value={value} disabled={disabled} />
+      <Picker
+        field={field}
+        label={field}
+        value={value}
+        disabled={disabled}
+        onChange={set}
+      />
+    </>
+  );
+}
+export function OptionEditor({
+  items,
+  colors,
+}: {
+  items: string[];
+  colors?: Record<string, string>;
+}) {
+  const [rows, set] = useState(() =>
+    items.map((name) => ({ name, color: colors?.[name] || tone(name) })),
+  );
+  function reorder(i: number, j: number) {
+    const next = [...rows];
+    next.splice(j, 0, ...next.splice(i, 1));
+    set(next);
+  }
+  return (
+    <div className="optionEditor">
+      选项与颜色
+      <small>修改选项不会改写已有记录。本页已有值也会显示在菜单中。</small>
+      {rows.map(({ name, color }, i) => (
+        <div key={i} className="choiceRow">
+          <select
+            aria-label={"选项颜色 " + (i + 1)}
+            className={color}
+            value={color}
+            onChange={(e) =>
+              set(
+                rows.map((r, j) =>
+                  j === i ? { ...r, color: e.target.value } : r,
+                ),
+              )
+            }
+          >
+            {palette.map((p, j) => (
+              <option key={p} className={p} value={p}>
+                {["紫", "蓝", "绿", "橙", "粉", "青", "灰"][j]}
+              </option>
+            ))}
+          </select>
+          <input
+            required
+            aria-label={"选项名称 " + (i + 1)}
+            pattern="[^,，]+"
+            value={name}
+            onChange={(e) =>
+              set(
+                rows.map((r, j) =>
+                  j === i ? { ...r, name: e.target.value } : r,
+                ),
+              )
+            }
+          />
+          <button
+            type="button"
+            aria-label="上移选项"
+            disabled={!i}
+            onClick={() => reorder(i, i - 1)}
+          >
+            <ArrowUp />
+          </button>
+          <button
+            type="button"
+            aria-label="下移选项"
+            disabled={i === rows.length - 1}
+            onClick={() => reorder(i, i + 1)}
+          >
+            <ArrowDown />
+          </button>
+          <button
+            type="button"
+            aria-label="删除选项"
+            onClick={() => set(rows.filter((_, j) => i !== j))}
+          >
+            <X />
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() =>
+          set([
+            ...rows,
+            { name: "", color: palette[rows.length % palette.length] },
+          ])
+        }
+      >
+        <Plus />
+        添加选项
+      </button>
+      <input
+        type="hidden"
+        name="options"
+        value={rows.map((r) => r.name.trim()).join(",")}
+      />
+      <input
+        type="hidden"
+        name="colors"
+        value={JSON.stringify(
+          Object.fromEntries(rows.map((r) => [r.name.trim(), r.color])),
+        )}
+      />
+    </div>
+  );
+}
