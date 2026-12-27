@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Plus, Trash2, KeyRound } from "lucide-react";
-import { field, statement, types, type Field, type Change } from "./schema";
+import { field, statement, sqlTypes, type Field, type Change } from "./schema";
 import type { Adapter, Col } from "./data";
-import { Picker } from "./Choices";
+import { Picker, TypePicker } from "./Choices";
 
 const labels = {
   create: "创建表",
@@ -181,9 +181,9 @@ export default function Structure({
                   value={f.name}
                   onChange={(e) => update(i, { name: e.target.value })}
                 />
-                <Picker
+                <TypePicker
                   label={`字段类型 ${i + 1}`}
-                  items={types}
+                  groups={sqlTypes}
                   value={f.type}
                   onChange={(s) =>
                     update(i, {

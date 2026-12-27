@@ -29,24 +29,29 @@ export function format(c: Col) {
     return "数字";
   return "文本";
 }
-export const icons: Record<string, typeof Hash> = {
-  长文本: AlignLeft,
-  百分比: Percent,
-  评分: Star,
-  复选框: SquareCheck,
-  多选: ListChecks,
-  链接: Link,
-  邮箱: Mail,
-  进度: ChartNoAxesColumn,
-  文本: CaseSensitive,
-  数字: Hash,
-  货币: Wallet,
-  单选: CircleChevronDown,
-  使用者: UserRound,
-  日期: CalendarDays,
-  时间戳: Clock3,
-  JSON: Braces,
+const groups = {
+  文本类: { 文本: CaseSensitive, 长文本: AlignLeft },
+  数值类: {
+    数字: Hash,
+    货币: Wallet,
+    百分比: Percent,
+    进度: ChartNoAxesColumn,
+    评分: Star,
+  },
+  选择类: { 单选: CircleChevronDown, 多选: ListChecks, 复选框: SquareCheck },
+  时间类: { 日期: CalendarDays, 时间戳: Clock3 },
+  人员与联系: { 使用者: UserRound, 邮箱: Mail, 链接: Link },
+  结构化数据: { JSON: Braces },
 };
+export const displayTypes = Object.fromEntries(
+  Object.entries(groups).map(([label, entries]) => [
+    label,
+    Object.keys(entries),
+  ]),
+);
+export const icons: Record<string, typeof Hash> = Object.fromEntries(
+  Object.values(groups).flatMap((group) => Object.entries(group)),
+);
 export function text(v: any): string {
   return v == null
     ? ""

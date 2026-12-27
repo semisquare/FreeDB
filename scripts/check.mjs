@@ -323,9 +323,76 @@ try {
     isMobile: true,
   });
   phone.setDefaultTimeout(8000);
+  phone.on("pageerror", (e) => errors.push(e.message));
   await phone.goto(base);
   await exercisePaste(phone);
   await phone.getByRole("button", { name: "编辑", exact: true }).tap();
+  const firstCell = phone.locator('[data-pos="0:0"]');
+  const box = await firstCell.boundingBox();
+  const touch = await phone.context().newCDPSession(phone);
+  for (let i = 0; i <= 6; i++) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type: i === 0 ? "touchStart" : i === 6 ? "touchEnd" : "touchMove",
+      touchPoints:
+        i === 6 ? [] : [{ x: box.x + box.width - 10 - i * 18, y: box.y + 20 }],
+    });
+  }
+  assert.equal(await phone.locator("td.picked").count(), 0);
+  await firstCell.tap();
+  await phone.locator("td.picked").waitFor();
+  await phone.getByLabel("添加字段", { exact: true }).tap();
+  await phone.locator("dialog [name=name]").fill("截止日");
+  const display = phone.getByRole("button", { name: "显示类型" });
+  for (const [width, height] of [
+    [320, 480],
+    [667, 320],
+  ]) {
+    await phone.setViewportSize({ width, height });
+    await display.tap();
+    await inBounds(phone.locator(".typeSheet .pickMenu"));
+    await phone.getByRole("option", { name: "JSON", exact: true }).tap();
+    await display.tap();
+    await phone.getByLabel("关闭类型选择").tap();
+    assert.equal(await display.getAttribute("data-value"), "JSON");
+    assert.equal(
+      await phone.locator("dialog [name=name]").inputValue(),
+      "截止日",
+    );
+  }
+  await phone.setViewportSize({ width: 375, height: 812 });
+  await display.tap();
+  await inBounds(phone.locator(".typeSheet .pickMenu"));
+  assert.deepEqual(await phone.getByRole("option").allTextContents(), [
+    "文本",
+    "长文本",
+    "数字",
+    "货币",
+    "百分比",
+    "进度",
+    "评分",
+    "单选",
+    "多选",
+    "复选框",
+    "日期",
+    "时间戳",
+    "使用者",
+    "邮箱",
+    "链接",
+    "JSON",
+  ]);
+  await phone.getByRole("option", { name: "日期", exact: true }).tap();
+  await phone.locator("dialog .primary").tap();
+  await phone.locator("th").getByText("截止日").tap();
+  assert.equal(await display.getAttribute("data-value"), "日期");
+  await phone.getByLabel("关闭", { exact: true }).tap();
+  await phone.getByRole("button", { name: "表结构" }).tap();
+  await phone.getByLabel("字段名 1").fill("价格");
+  await phone.getByLabel("字段类型 1").tap();
+  await inBounds(phone.locator(".typeSheet .pickMenu"));
+  await phone.getByRole("option", { name: "REAL" }).tap();
+  assert.match(await phone.locator("dialog pre").innerText(), /"价格" REAL/);
+  await phone.getByLabel("关闭", { exact: true }).tap();
+  await firstCell.scrollIntoViewIfNeeded();
   await phone.getByLabel("填充模式").tap();
   await inBounds(phone.locator(".pickMenu"));
   await phone.getByRole("option", { name: "工作日", exact: true }).tap();

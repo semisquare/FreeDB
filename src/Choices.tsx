@@ -42,6 +42,7 @@ type Props = {
   field?: string;
   value: string;
   items?: readonly string[];
+  separators?: readonly string[];
   format?: (value: string) => React.ReactNode;
   unavailable?: (value: string) => boolean;
   onChange: (s: string) => void;
@@ -50,11 +51,28 @@ type Props = {
   cancel?: () => void;
   filter?: boolean;
 };
+export function TypePicker({
+  groups,
+  ...props
+}: Pick<Props, "label" | "value" | "onChange"> & {
+  groups: Record<string, readonly string[]>;
+}) {
+  const lists = Object.values(groups);
+  return (
+    <Picker
+      {...props}
+      items={lists.flat()}
+      separators={lists.slice(1).map((items) => items[0])}
+    />
+  );
+}
+
 export function Picker({
   label,
   field,
   value,
   items,
+  separators,
   format,
   unavailable,
   onChange,
@@ -66,15 +84,22 @@ export function Picker({
   const catalog = useContext(Choices);
   const choices = items || catalog[field!]?.items || [];
   const [open, setOpen] = useState(!!inline);
+  const [sheet, setSheet] = useState(false);
+  const panel = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState("");
   const trigger = useRef<HTMLButtonElement>(null),
     menu = useRef<HTMLDivElement>(null);
   const [host, setHost] = useState<Element>();
-  useMenuPosition(menu, host && open ? trigger : undefined, field ? 202 : 136);
+  useMenuPosition(
+    menu,
+    host && open && !sheet ? trigger : undefined,
+    field ? 202 : 136,
+  );
   useLayoutEffect(() => {
     setHost(trigger.current!.closest("dialog") || document.body);
   }, []);
   function close() {
+    panel.current?.close();
     setOpen(false);
     cancel?.();
   }
@@ -82,20 +107,27 @@ export function Picker({
     onChange(s);
     setDraft("");
     if (!inline) {
+      panel.current?.close();
       setOpen(false);
-      trigger.current?.focus();
+      trigger.current?.focus({ preventScroll: true });
     }
   }
   useLayoutEffect(() => {
     if (!open || !host) return;
     const el = menu.current!,
       anchor = trigger.current!;
+    if (sheet) {
+      // Touch browsers may leave the text input focused after tapping a button.
+      anchor.focus({ preventScroll: true });
+      panel.current!.showModal();
+    }
     const active =
       el.querySelector<HTMLElement>("[aria-selected=true]:enabled") ||
       el.querySelector<HTMLElement>("button:enabled,input");
     active?.focus({ preventScroll: true });
     if (active)
       el.scrollTop = Math.max(0, active.offsetTop - el.clientHeight / 2);
+    if (sheet) return; // The modal handles outside clicks and focus containment.
     const outside = (e: Event) => {
       if (!el.contains(e.target as Node) && !anchor.contains(e.target as Node))
         close();
@@ -106,7 +138,7 @@ export function Picker({
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside, true);
     };
-  }, [open, host]);
+  }, [open, host, sheet]);
   const display = (s: string) =>
     field ? (
       s ? (
@@ -117,6 +149,40 @@ export function Picker({
     ) : (
       <span className="pickText">{format ? format(s) : s}</span>
     );
+  function show() {
+    setSheet(
+      !!separators &&
+        matchMedia("(any-pointer: coarse), (max-width: 600px)").matches,
+    );
+    setOpen(true);
+  }
+  function popup(content: React.ReactElement) {
+    if (!sheet) return content;
+    return (
+      <dialog
+        className="typeSheet"
+        aria-label={label}
+        ref={panel}
+        onCancel={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.target === e.currentTarget) close();
+        }}
+      >
+        <header>
+          <strong>{label}</strong>
+          <button type="button" aria-label="关闭类型选择" onClick={close}>
+            <X />
+          </button>
+        </header>
+        {content}
+      </dialog>
+    );
+  }
   return (
     <>
       <button
@@ -128,11 +194,11 @@ export function Picker({
         type="button"
         disabled={disabled}
         className="pickTrigger"
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => (open ? close() : show())}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
-            setOpen(true);
+            show();
           }
         }}
       >
@@ -142,91 +208,96 @@ export function Picker({
       {host &&
         open &&
         createPortal(
-          <div
-            className="pickMenu"
-            ref={menu}
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Escape") {
-                e.preventDefault();
-                trigger.current?.focus();
-                close();
-              }
-              if (
-                ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) &&
-                !(e.target instanceof HTMLInputElement)
-              ) {
-                e.preventDefault();
-                const elements = Array.from(
-                  menu.current!.querySelectorAll<HTMLElement>(
-                    "button:not(:disabled),input",
-                  ),
-                );
-                elements[
-                  e.key === "Home"
-                    ? 0
-                    : e.key === "End"
-                      ? elements.length - 1
-                      : (elements.indexOf(
-                          document.activeElement as HTMLElement,
-                        ) +
-                          (e.key === "ArrowDown" ? 1 : -1) +
-                          elements.length) %
-                        elements.length
-                ]?.focus();
-              }
-            }}
-          >
-            <div role="listbox" aria-label={label}>
-              {choices.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  role="option"
-                  disabled={unavailable?.(s)}
-                  aria-selected={s === value}
-                  onClick={() => choose(s)}
-                >
-                  {display(s)}
-                  {s === value && <Check />}
-                </button>
-              ))}
-            </div>
-            {field && (
-              <>
-                {value && !filter && (
-                  <button type="button" onClick={() => choose("")}>
-                    清空选择
-                  </button>
-                )}
-                <div className="customChoice">
-                  <input
-                    aria-label={filter ? "自定义筛选值" : "新建选项"}
-                    placeholder={filter ? "输入其他值" : "新建选项"}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        if (draft.trim()) choose(draft.trim());
-                      }
-                    }}
-                  />
+          popup(
+            <div
+              className="pickMenu"
+              ref={menu}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  trigger.current?.focus();
+                  close();
+                }
+                if (
+                  ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) &&
+                  !(e.target instanceof HTMLInputElement)
+                ) {
+                  e.preventDefault();
+                  const elements = Array.from(
+                    menu.current!.querySelectorAll<HTMLElement>(
+                      "button:not(:disabled),input",
+                    ),
+                  );
+                  elements[
+                    e.key === "Home"
+                      ? 0
+                      : e.key === "End"
+                        ? elements.length - 1
+                        : (elements.indexOf(
+                            document.activeElement as HTMLElement,
+                          ) +
+                            (e.key === "ArrowDown" ? 1 : -1) +
+                            elements.length) %
+                          elements.length
+                  ]?.focus();
+                }
+              }}
+            >
+              <div role="listbox" aria-label={label}>
+                {choices.map((s) => (
                   <button
+                    key={s}
                     type="button"
-                    aria-label="使用输入值"
-                    disabled={!draft.trim()}
-                    onClick={() => choose(draft.trim())}
+                    role="option"
+                    className={
+                      separators?.includes(s) ? "groupStart" : undefined
+                    }
+                    disabled={unavailable?.(s)}
+                    aria-selected={s === value}
+                    onClick={() => choose(s)}
                   >
-                    <Plus />
+                    {display(s)}
+                    {s === value && <Check />}
                   </button>
-                </div>
-              </>
-            )}
-          </div>,
+                ))}
+              </div>
+              {field && (
+                <>
+                  {value && !filter && (
+                    <button type="button" onClick={() => choose("")}>
+                      清空选择
+                    </button>
+                  )}
+                  <div className="customChoice">
+                    <input
+                      aria-label={filter ? "自定义筛选值" : "新建选项"}
+                      placeholder={filter ? "输入其他值" : "新建选项"}
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          if (draft.trim()) choose(draft.trim());
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label="使用输入值"
+                      disabled={!draft.trim()}
+                      onClick={() => choose(draft.trim())}
+                    >
+                      <Plus />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>,
+          ),
           host,
         )}
     </>

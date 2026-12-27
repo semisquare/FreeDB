@@ -1,13 +1,11 @@
-export const types = [
-  "TEXT",
-  "INTEGER",
-  "REAL",
-  "NUMERIC",
-  "DATE",
-  "DATETIME",
-  "BOOLEAN",
-  "BLOB",
-] as const;
+export const sqlTypes = {
+  文本类: ["TEXT"],
+  数值类: ["INTEGER", "REAL", "NUMERIC"],
+  时间类: ["DATE", "DATETIME"],
+  逻辑类: ["BOOLEAN"],
+  二进制: ["BLOB"],
+} as const;
+const types = Object.values(sqlTypes).flat();
 export type Field = {
   name: string;
   type: (typeof types)[number];

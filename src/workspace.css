@@ -406,6 +406,24 @@ textarea {
   }
 }
 @media (pointer: coarse) {
+  .sheet .rownum {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 38px;
+  }
+  .sheet .rownum input {
+    display: inline-block;
+    flex: none;
+  }
+  .sheet tr:hover .rownum span,
+  .sheet .selected .rownum span {
+    display: inline;
+  }
+  .sheet td[data-pos] {
+    touch-action: manipulation;
+  }
   .fillDot {
     height: 26px;
     width: 26px;
@@ -520,6 +538,32 @@ form label > .pickTrigger,
   justify-content: space-between;
   min-height: 34px;
   padding: 5px 8px;
+}
+.pickMenu .groupStart {
+  margin-top: 6px;
+  box-shadow: 0 -4px 0 -3px var(--line);
+}
+.typeSheet {
+  width: min(440px, calc(100vw - 16px));
+  margin: auto auto max(8px, env(safe-area-inset-bottom));
+  max-height: 92dvh;
+}
+.typeSheet header {
+  margin: 0;
+  padding: 4px 8px 4px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.typeSheet .pickMenu {
+  position: relative;
+  max-height: min(65dvh, 480px);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 15px;
+}
+.typeSheet .pickMenu button {
+  min-height: 44px;
+  padding-inline: 12px;
 }
 .pickMenu [aria-selected="true"] {
   color: var(--teal);

@@ -35,9 +35,15 @@ import { Dialog, download } from "./main";
 import { prefs, key, type View } from "./store";
 import type { Adapter, Col, Row, Mutation } from "./data";
 import { field, type Change, type Field } from "./schema";
-import { convert, format, icons, text } from "./fields";
+import { convert, displayTypes, format, text } from "./fields";
 import { FilterEditor, summary, SortEditor } from "./Filters";
-import { Choices, Picker, RecordChoice, OptionEditor } from "./Choices";
+import {
+  Choices,
+  Picker,
+  RecordChoice,
+  OptionEditor,
+  TypePicker,
+} from "./Choices";
 import { Cards, CardSettings } from "./Cards";
 import Sheet from "./Sheet";
 const Dashboard = lazy(() => import("./Chart"));
@@ -997,10 +1003,10 @@ export default function Grid({
               </label>
               <label>
                 显示类型
-                <Picker
+                <TypePicker
                   label="显示类型"
                   value={choice}
-                  items={Object.keys(icons)}
+                  groups={displayTypes}
                   onChange={setChoice}
                 />
               </label>

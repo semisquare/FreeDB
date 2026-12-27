@@ -708,19 +708,25 @@ export default function Sheet({
                         .filter(Boolean)
                         .join(" ")}
                       onPointerDown={(e) => {
-                        if (!active) dragCells(e, p, "select");
+                        // A touch may turn into a pan. Select only on a completed tap.
+                        if (!active && e.pointerType !== "touch")
+                          dragCells(e, p, "select");
                       }}
                       onDoubleClick={() => {
                         if (!active) start(p);
                       }}
                       onClick={(e) => {
                         if (
-                          matchMedia("(pointer: coarse)").matches &&
+                          ((e.nativeEvent as globalThis.PointerEvent)
+                            .pointerType === "touch" ||
+                            matchMedia("(pointer: coarse)").matches) &&
                           !active &&
+                          !busy &&
                           e.target === e.currentTarget
                         ) {
+                          select({ a: p, b: p });
+                          extra([]);
                           if (!edit && r) detail(r);
-                          else if (edit && e.detail > 1) start(p);
                         }
                       }}
                       onContextMenu={(e) => {
