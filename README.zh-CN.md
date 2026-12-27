@@ -1,5 +1,7 @@
 # FreeDB
 
+[在线打开 FreeDB](https://semisquare.github.io/FreeDB/)
+
 静态数据库工作区，无需 FreeDB 账号或服务端。每个设备、浏览器和网站来源独立保存连接、工作区和本地数据，没有跨端配置同步。
 
 ## 运行和验证
@@ -11,7 +13,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-运行 `pnpm build` 后，`dist/` 可由可信的 HTTPS 静态站点托管。当前仓库仅配置 GitHub Actions 构建检查，不发布网站。
+运行 `pnpm build` 后，`dist/` 可由可信的 HTTPS 静态站点托管。GitHub Actions 在 `main` 分支通过检查后自动发布 `dist/` 到 GitHub Pages。拉取请求只执行检查。请勿将凭证或数据文件放入仓库、`public/` 目录或构建配置。
+
+同一 `semisquare.github.io` 域名下的 Pages 项目共享浏览器来源。敏感数据库建议使用独立可信域名。新设备需单独连接 Turso，本机 SQLite 文件不会随网站发布或自动同步。
 
 使用 `pnpm preview` 启动生产预览，在另一终端执行 `node scripts/check.mjs`。默认使用本机 Edge 和 `http://127.0.0.1:4173/`；可通过环境变量 `BROWSER=chrome` 和 `BASE_URL` 调整。自动检查使用隔离的浏览器环境、临时 SQLite 数据和模拟云端响应，不能替代真实设备与云端权限测试。
 
