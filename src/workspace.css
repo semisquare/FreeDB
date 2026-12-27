@@ -297,8 +297,110 @@ textarea {
 }
 .tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 16px;
+}
+.tiles > div {
+  grid-column: span var(--span, 3);
+  min-width: 0;
+}
+.dashboard {
+  container-type: inline-size;
+}
+@container (max-width: 980px) {
+  .tiles > div {
+    grid-column: span 3;
+  }
+}
+@container (max-width: 650px) {
+  .tiles > div {
+    grid-column: 1/-1;
+  }
+}
+.indicator {
+  margin: auto;
+  text-align: center;
+  display: grid;
+  gap: 8px;
+  max-width: 100%;
+  overflow: auto;
+}
+.indicator h1 {
+  font-size: clamp(24px, 4cqw, 40px);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.indicator progress {
+  width: 100%;
+}
+.rangeBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.rangeBar input,
+.rangeBar .pickTrigger {
+  width: auto;
+  max-width: 180px;
+}
+textarea,
+fieldset.stack {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px;
+  min-width: 0;
+}
+textarea {
+  width: 100%;
+  min-height: 90px;
+  resize: vertical;
+}
+details > summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+.matrix {
+  display: grid;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.matrix > * {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.matrix strong {
+  background: var(--soft);
+  position: sticky;
+  top: 0;
+}
+tfoot td {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg);
+  z-index: 3;
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+  padding: 2px 6px;
+}
+tfoot .pickTrigger {
+  font-size: 12px;
+  width: auto;
+  max-width: 100%;
+  padding: 3px;
+  border: 0;
+  color: var(--muted);
+}
+tfoot strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
 }
 .tiles .wide {
   grid-column: 1/-1;
@@ -361,6 +463,9 @@ textarea {
 @media (max-width: 860px) {
   .tiles {
     grid-template-columns: 1fr;
+  }
+  .tiles > div {
+    grid-column: 1/-1;
   }
   .toolbar {
     flex-wrap: wrap;

@@ -4,7 +4,7 @@
 
 [Open FreeDB](https://semisquare.github.io/FreeDB/)
 
-FreeDB is a static browser workspace for SQLite and Turso. It has no application server, account system, telemetry or configuration sync. The current interface is in Chinese.
+FreeDB is a static browser workspace for SQLite and Turso. It has no application server, account system or telemetry. Settings stay local unless you explicitly share views. The current interface is in Chinese.
 
 ## Run
 
@@ -17,6 +17,18 @@ Pages projects under `semisquare.github.io` share a browser origin. For sensitiv
 The production app checks for updates on launch, reconnect and return to the foreground. You can also check in Settings. Navigation prefers the network and falls back to the installed shell offline. Open tabs only reload on request; the previous release stays cached for lazy-loaded modules. Run `node scripts/updates.mjs` after building to test upgrade and offline behavior.
 
 ## Data and permissions
+
+### v0.3.0 · Analytics
+
+- Add read-only computed columns under Fields → Formula fields. Reference physical columns with `{name}`; use double quotes for text. Arithmetic, comparisons, `IF`, `ABS`, `ROUND`, `COALESCE`, `YEAR`, `MONTH`, and `DAY` run in the database. Division by zero returns NULL. Sort, filter, chart or summarize these columns across pages. New views inherit a copy of the formulas. Legacy local arithmetic columns remain available.
+- `ROLLUP("Lines","order_id",{id},"quantity")` sums related values in this database. Add `"status","done"` as the last two arguments to match a specific value. Index large related tables and review references after schema changes.
+- Dashboard dates apply even to full-table panels. Week, month and year presets end today. Use ISO dates. Cartesian charts and summary tables can display multiple independently filtered series. An expression such as `(A-B)/A` displays only the calculated result. Letters refer to the panel's metrics in order.
+- KPI cards support number formats, units, targets, conditional colors and comparisons. Select a global range and a cross-page scope. Year-over-year shifts a year back. Period-over-period shifts calendar weeks, months or years for those presets, otherwise an equal number of days. Previous period always takes the immediately preceding equal number of days. Other filters still apply.
+- Manage views → Transfer and sync exports all views of one table as JSON. Optional manual upload creates `_freedb_views_v1` and overwrites that table's shared settings. Load on another device connected to the same database. Import/load replaces local views; export a backup first. Settings include filter values and formulas, without credentials or result rows. Use trusted sources only. Renaming or deleting a table does not remove shared copies.
+
+Run `node scripts/analytics.mjs` for SQLite query checks and `node scripts/dashboard.mjs` against the preview server for end-to-end analytics checks.
+
+### Editing and views
 
 Open tabs and the selected table are saved independently per connection. Right-click a tab or use the overflow menu to close one, others, or all tabs for the current database.
 

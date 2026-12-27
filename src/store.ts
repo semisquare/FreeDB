@@ -8,6 +8,9 @@ export type Source = {
   saved?: { key: CryptoKey; iv: Uint8Array; data: ArrayBuffer };
 };
 export type View = {
+  computed?: { name: string; expression: string }[];
+  totals?: Record<string, string>;
+  range?: { field: string; preset: string; start?: string; end?: string };
   sorts?: { field: string; desc: boolean }[];
   colors?: Record<string, Record<string, string>>;
   name?: string;
@@ -52,7 +55,25 @@ export type CardConfig = {
   color?: string;
   border?: boolean;
 };
+export type Series = {
+  name?: string;
+  metric: string;
+  op: string;
+  color?: string;
+  rules?: Group;
+};
 export type Panel = {
+  series?: Series[];
+  seriesName?: string;
+  calculation?: string;
+  unit?: string;
+  display?: string;
+  decimals?: number;
+  target?: number;
+  threshold?: number;
+  highlight?: string;
+  comparison?: string;
+  span?: number;
   id: string;
   title: string;
   kind: string;
@@ -159,18 +180,36 @@ export async function adjustView(
             else if (r.field === column) r.field = rename!;
         }
         adjust(view.rules);
+        if (view.range?.field === column)
+          view.range = rename ? { ...view.range, field: rename } : undefined;
+        if (rename)
+          for (const f of view.computed || [])
+            f.expression = f.expression.replaceAll(
+              `{${column}}`,
+              () => `{${rename}}`,
+            );
         if (view.cards)
           for (const prop of ["title", "sub", "cover", "group"] as const)
             if (view.cards[prop] === column) view.cards[prop] = rename;
         for (const panel of view.panels || []) {
           adjust(panel.rules);
+          for (const s of panel.series || []) {
+            adjust(s.rules);
+            if (s.metric === column) s.metric = rename || "";
+          }
           if (panel.group === column) panel.group = rename || "";
           if (panel.metric === column) panel.metric = rename || "";
         }
         view.sorts = view.sorts
           ?.filter((s) => s.field !== column || rename)
           .map((s) => (s.field === column ? { ...s, field: rename! } : s));
-        for (const prop of ["width", "options", "formats", "colors"] as const) {
+        for (const prop of [
+          "width",
+          "options",
+          "formats",
+          "colors",
+          "totals",
+        ] as const) {
           const obj = view[prop];
           if (!obj || !Object.hasOwn(obj, column)) continue;
           view[prop] = Object.fromEntries(

@@ -1,5 +1,6 @@
 import {
   lazy,
+  useMemo,
   Suspense,
   useEffect,
   useRef,
@@ -46,6 +47,7 @@ import {
 } from "./Choices";
 import { Cards, CardSettings } from "./Cards";
 import Sheet from "./Sheet";
+import { FormulaEditor, ViewTransfer } from "./ViewTools";
 const Dashboard = lazy(() => import("./Chart"));
 const modes = ["表格", "卡片", "看板", "图表"];
 const symbols = [Table2, PanelsTopLeft, Kanban, ChartNoAxesCombined];
@@ -93,7 +95,8 @@ export default function Grid({
   const k = key(id, table);
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   const [newMode, setNewMode] = useState(modes[0]);
-  const [cols, setCols] = useState<Col[]>([]),
+  const [physicalCols, setCols] = useState<Col[]>([]),
+    [totals, setTotals] = useState<Row>({}),
     [views, setViews] = useState<View[]>([]),
     [index, setIndex] = useState(0),
     [rows, setRows] = useState<Row[]>([]),
@@ -124,6 +127,18 @@ export default function Grid({
     mode = v.mode || "表格",
     size = v.size || 20,
     pages = Math.max(1, Math.ceil(count / size));
+  const cols = useMemo(
+    () => [
+      ...physicalCols,
+      ...(v.computed || []).map(({ name }) => ({
+        name,
+        virtual: true,
+        pk: false,
+        type: "REAL",
+      })),
+    ],
+    [physicalCols, v.computed],
+  ) as Col[];
   const writable = cols.some((c) => c.pk),
     type = (c: Col) => v.formats?.[c.name] || format(c);
   const names = cols.map((c) => c.name);
@@ -174,7 +189,11 @@ export default function Grid({
           view.sorts = (
             view.sorts ??
             (view.sort ? [{ field: view.sort, desc: !!view.desc }] : [])
-          ).filter((s) => c.some((x) => x.name === s.field));
+          ).filter(
+            (s) =>
+              c.some((x) => x.name === s.field) ||
+              view.computed?.some((x) => x.name === s.field),
+          );
           delete view.sort;
           delete view.desc;
         }
@@ -216,7 +235,8 @@ export default function Grid({
     return pendingView.current;
   }
   function update(part: View) {
-    if (["rules", "size", "sorts"].some((n) => n in part)) setPage(0);
+    if (["rules", "size", "sorts", "range", "computed"].some((n) => n in part))
+      setPage(0);
     return persist(
       views.map((x, i) => (i === index ? { ...x, ...part } : x)),
       index,
@@ -254,6 +274,7 @@ export default function Grid({
       .then(([r]) => {
         if (!live) return;
         setRows(r.rows);
+        setTotals(r.totals);
         setCount(r.count);
         setLoading(false);
         if (page && page * size >= r.count)
@@ -268,6 +289,7 @@ export default function Grid({
         if (live) {
           setError(msg(e));
           setRows([]);
+          setTotals({});
           setCount(0);
           setLoading(false);
         }
@@ -275,7 +297,18 @@ export default function Grid({
     return () => {
       live = false;
     };
-  }, [cols, index, page, size, search, v.rules, v.sorts, revision]);
+  }, [
+    cols,
+    index,
+    page,
+    size,
+    search,
+    v.rules,
+    v.sorts,
+    v.range,
+    v.totals,
+    revision,
+  ]);
   function open(m: string, c?: Col, r?: Row) {
     if (saving) return;
     setModal(m);
@@ -408,6 +441,7 @@ export default function Grid({
     }
     if (modal === "新建视图") {
       const base = {
+        computed: v.computed,
         formats: v.formats,
         options: v.options,
         colors: v.colors,
@@ -585,7 +619,7 @@ export default function Grid({
           </button>
         )}
         {["筛选", "排序", "字段"].map((x, i) =>
-          mode === "图表" && i > 0 ? null : (
+          mode === "图表" && i === 1 ? null : (
             <button
               key={x}
               className={
@@ -671,6 +705,7 @@ export default function Grid({
       >
         {mode === "表格" && cols.length > 0 && (
           <Sheet
+            totals={totals}
             key={index + ":" + search}
             {...{
               bar,
@@ -704,7 +739,7 @@ export default function Grid({
             move={
               board &&
               edit &&
-              cols.some((c) => c.name === writeableGroup && !c.pk)
+              cols.some((c) => c.name === writeableGroup && !c.pk && !c.virtual)
                 ? (r, val) =>
                     save([{ before: r, changes: { [writeableGroup]: val } }])
                 : undefined
@@ -891,6 +926,16 @@ export default function Grid({
               )}
             </form>
           )}
+          {modal === "管理视图" && (
+            <ViewTransfer
+              {...{ db, table, views, toast }}
+              cols={physicalCols}
+              apply={(items) => {
+                preferred.current = undefined;
+                choose(items, 0);
+              }}
+            />
+          )}
           {modal === "排序" && (
             <SortEditor
               names={names}
@@ -946,7 +991,7 @@ export default function Grid({
               </button>
               <button className="outline" onClick={() => open("公式")}>
                 <SquareFunction />
-                本地公式
+                公式字段
               </button>
               <label>
                 行高
@@ -961,32 +1006,14 @@ export default function Grid({
             </div>
           )}
           {modal === "公式" && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                update({
-                  formula: String(
-                    new FormData(e.currentTarget).get("formula"),
-                  ).trim(),
-                });
+            <FormulaEditor
+              {...{ db, table, v }}
+              cols={physicalCols}
+              apply={(part) => {
+                update(part);
                 close();
               }}
-            >
-              <label>
-                本地计算列
-                <input
-                  maxLength={200}
-                  name="formula"
-                  defaultValue={v.formula}
-                  placeholder="{单价} * {数量}"
-                />
-              </label>
-              <p>
-                用 {"{字段名}"} 引用数值，支持 + − * /
-                和括号。留空移除，不写入数据库。
-              </p>
-              <button className="primary">应用</button>
-            </form>
+            />
           )}
           {(modal === "字段设置" || modal === "添加字段") && (
             <form onSubmit={configure}>
@@ -998,7 +1025,7 @@ export default function Grid({
                   name="name"
                   autoFocus
                   defaultValue={col?.name}
-                  readOnly={!edit}
+                  readOnly={!edit || col?.virtual}
                 />
               </label>
               <label>
@@ -1084,7 +1111,12 @@ export default function Grid({
                       隐藏
                     </button>
                   </div>
-                  {edit && !col.pk && (
+                  {col.virtual && (
+                    <button type="button" onClick={() => open("公式")}>
+                      编辑公式
+                    </button>
+                  )}
+                  {edit && !col.pk && !col.virtual && (
                     <button
                       type="button"
                       className="danger"
@@ -1111,7 +1143,7 @@ export default function Grid({
           {(row || modal === "新增记录") && (
             <form onSubmit={record}>
               {cols.map((c, i) => {
-                if (c.pk && c.name === "_id") return null;
+                if (c.virtual || (c.pk && c.name === "_id")) return null;
                 const t = type(c),
                   s = text(row?.[c.name]),
                   props = {

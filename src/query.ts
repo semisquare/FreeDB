@@ -1,6 +1,8 @@
 import type { Col } from "./data";
 import type { Group, Panel, Rule, View } from "./store";
-export const quote = (s: string) => `"${s.replaceAll('"', '""')}"`;
+import { expression, quote, relation } from "./formula";
+import { rangeRule } from "./period";
+export { quote };
 export const operators = [
   "等于",
   "不等于",
@@ -40,11 +42,22 @@ export function where(
     return "?";
   };
   const leaf = ({ field, op, a, b, off }: Rule) => {
+    if (typeof a !== "string" || (b !== undefined && typeof b !== "string"))
+      throw Error("无效筛选值");
     if (off) return "";
     if (!cols.some((c) => c.name === field))
       throw Error(`字段 ${field} 已不存在，请更新筛选条件`);
     const f = quote(field);
+    const numeric = cols.some((c) => c.name === field && c.virtual);
+    const param = (s: string) =>
+      bind(
+        numeric && s.trim() !== "" && Number.isFinite(Number(s))
+          ? Number(s)
+          : s,
+      );
     switch (op) {
+      case "日期范围":
+        return `date(${f}) BETWEEN ${bind(a)} AND ${bind(b || "")}`;
       case "为空":
         return `(${f} IS NULL OR ${f}='')`;
       case "不为空":
@@ -64,10 +77,10 @@ export function where(
       case "不属于":
         return `${f} ${op === "属于" ? "" : "NOT"} IN (${a
           .split(/[,，]/)
-          .map((x) => bind(x.trim()))
+          .map((x) => param(x.trim()))
           .join()})`;
       case "介于":
-        return `${f} BETWEEN ${bind(a)} AND ${bind(b || "")}`;
+        return `${f} BETWEEN ${param(a)} AND ${param(b || "")}`;
     }
     if (noValue(op)) {
       const d = new Date(),
@@ -96,7 +109,8 @@ export function where(
       ["小于等于", "<="],
     ]).get(op);
     if (!sign) throw Error("未知运算符");
-    return `${f}${sign}${bind(a)}`;
+    if (!sign) throw Error("无效比较");
+    return `${f}${sign}${param(a)}`;
   };
   function build(g?: Group): string {
     const terms =
@@ -128,7 +142,24 @@ export const aggregates = [
   "平均值",
   "最大值",
   "最小值",
+  "非空计数",
+  "绝对值求和",
 ];
+export function statistic(op: string, field: string) {
+  const m = quote(field);
+  const sql = [
+    `count(*)`,
+    `count(distinct ${m})`,
+    `sum(${m})`,
+    `avg(${m})`,
+    `max(${m})`,
+    `min(${m})`,
+    `count(nullif(${m},''))`,
+    `sum(abs(${m}))`,
+  ][aggregates.indexOf(op)];
+  if (!sql) throw Error("未知统计方式");
+  return sql;
+}
 export function aggregate(
   t: string,
   c: Col[],
@@ -136,12 +167,14 @@ export function aggregate(
   search: string,
   p: Panel,
   subset?: Record<string, any>[],
+  compare = "",
 ) {
   let { sql, args } = where(
     c,
     p.scope === "全表" ? "" : search,
     p.scope === "全表" ? undefined : v.rules,
-    p.rules,
+    rangeRule(v, compare),
+    p.series?.length ? undefined : p.rules,
   );
   if (subset) {
     const keys = c.filter((x) => x.pk).map((x) => x.name);
@@ -162,10 +195,7 @@ export function aggregate(
   }
   const kpi = p.kind === "指标";
   if (!kpi && !c.some((x) => x.name === p.group)) throw Error("请选择分组字段");
-  if (p.op !== "记录数" && !c.some((x) => x.name === p.metric))
-    throw Error("请选择统计字段");
-  const f = quote(p.group),
-    m = quote(p.metric);
+  const f = quote(p.group);
   const period = new Map([
     ["按天", "%Y-%m-%d"],
     ["按月", "%Y-%m"],
@@ -173,19 +203,33 @@ export function aggregate(
     ["按周", "%Y-%W"],
   ]).get(p.period || "");
   const g = kpi ? `'合计'` : period ? `strftime('${period}',${f})` : f;
-  const agg = [
-    "count(*)",
-    `count(distinct ${m})`,
-    `sum(${m})`,
-    `avg(${m})`,
-    `max(${m})`,
-    `min(${m})`,
-  ][aggregates.indexOf(p.op)];
-  if (!agg) throw Error("无效统计方式");
+  const list = [p, ...(p.series || [])],
+    bindings: (number | string)[] = [];
+  if (list.length > 26) throw Error("最多 26 个指标");
+  const letters = list.map((_, i) => String.fromCharCode(65 + i));
+  const columns = list.map((s, i) => {
+    if (s.op !== "记录数" && !c.some((x) => x.name === s.metric))
+      throw Error("请选择统计字段");
+    const filter = where(c, "", list.length > 1 ? s.rules : undefined);
+    bindings.push(...filter.args);
+    let term =
+      statistic(s.op, s.metric) +
+      (filter.sql ? ` FILTER (${filter.sql.trim()})` : "");
+    if (["求和", "绝对值求和"].includes(s.op)) term = `coalesce(${term},0)`;
+    return `${term} AS ${letters[i]}`;
+  });
+  const calc = p.calculation?.trim()
+    ? expression(p.calculation, letters, true)
+    : "A";
+  const inner = `SELECT ${g} AS label,${columns.join(",")} FROM ${relation(t, c, v)}${sql}${kpi ? "" : " GROUP BY 1"}`;
   const order =
     p.sort === "降序" ? "2 DESC" : p.sort === "升序" ? "2 ASC" : "1";
   return {
-    sql: `SELECT ${g} AS label, ${agg} AS value FROM ${quote(t)}${sql}${kpi ? "" : ` GROUP BY 1 ORDER BY ${order} LIMIT ?`}`,
-    args: kpi ? args : [...args, Math.min(500, Math.max(1, p.limit || 50))],
+    sql: `SELECT label,${calc} AS value,${letters.join(",")} FROM (${inner})${kpi ? "" : ` ORDER BY ${order} LIMIT ?`}`,
+    args: [
+      ...bindings,
+      ...args,
+      ...(kpi ? [] : [Math.min(500, Math.max(1, p.limit || 50))]),
+    ],
   };
 }

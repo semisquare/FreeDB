@@ -1,12 +1,21 @@
 import wasm from "sql.js/dist/sql-wasm.wasm?url";
 import { files, type Source, type View, type Panel } from "./store";
 import { statement, type Change } from "./schema";
-import { quote, where, aggregate } from "./query";
+import { quote, where, aggregate, statistic } from "./query";
+import { relation } from "./formula";
+import { rangeRule } from "./period";
 export type Row = Record<string, any>;
-export type Col = { name: string; type: string; pk: boolean };
+export type Col = {
+  name: string;
+  type: string;
+  pk: boolean;
+  virtual?: boolean;
+};
 export type Mutation = { before: Row | null; changes: Row | null };
 type Query = { sql: string; args: any[] };
 export type Adapter = {
+  publish: (table: string, config: string) => Promise<void>;
+  pull: (table: string) => Promise<string>;
   copyTable: (table: string, to: string) => Promise<void>;
   clearTable: (table: string) => Promise<void>;
   tables: string[];
@@ -18,7 +27,7 @@ export type Adapter = {
     v: View,
     page: number,
     search: string,
-  ) => Promise<{ rows: Row[]; count: number }>;
+  ) => Promise<{ rows: Row[]; count: number; totals: Row }>;
   summarize: (
     t: string,
     c: Col[],
@@ -26,6 +35,7 @@ export type Adapter = {
     search: string,
     p: Panel,
     subset?: Row[],
+    compare?: string,
   ) => Promise<Row[]>;
   save: (t: string, c: Col[], batch: Mutation[]) => Promise<void>;
   close: () => void;
@@ -200,7 +210,9 @@ export async function connect(
     await run(
       "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND sql NOT LIKE 'CREATE VIRTUAL TABLE%'",
     )
-  ).map((r) => String(r.name));
+  )
+    .map((r) => String(r.name))
+    .filter((n) => n !== "_freedb_views_v1");
   const columns = async (t: string): Promise<Col[]> =>
     (await run(`PRAGMA table_info(${quote(t)})`)).map((r) => ({
       name: r.name,
@@ -209,6 +221,29 @@ export async function connect(
     }));
   return {
     tables,
+    async publish(table, config) {
+      await write(
+        [
+          {
+            sql: `CREATE TABLE IF NOT EXISTS "_freedb_views_v1" (table_name TEXT PRIMARY KEY, config TEXT NOT NULL)`,
+            args: [],
+          },
+          {
+            sql: `INSERT INTO "_freedb_views_v1" VALUES (?,?) ON CONFLICT(table_name) DO UPDATE SET config=excluded.config`,
+            args: [table, config],
+          },
+        ],
+        true,
+      );
+    },
+    async pull(table) {
+      const [item] = await run(
+        `SELECT config FROM "_freedb_views_v1" WHERE table_name=?`,
+        [table],
+      );
+      if (!item) throw Error("没有此表的共享配置");
+      return item.config;
+    },
     close,
     columns,
     async clearTable(t) {
@@ -265,8 +300,8 @@ export async function connect(
     },
     async read(t, c, v, page, search) {
       const size = v.size || 20,
-        { sql, args } = where(c, search, v.rules);
-      const from = ` FROM ${quote(t)}` + sql;
+        { sql, args } = where(c, search, v.rules, rangeRule(v));
+      const from = ` FROM ${relation(t, c, v)}` + sql;
       const terms = (v.sorts || [])
         .filter((s) => c.some((x) => x.name === s.field))
         .map((s) => `${quote(s.field)} ${s.desc ? "DESC" : "ASC"}`);
@@ -275,22 +310,41 @@ export async function connect(
           if (x.pk && !v.sorts?.some((s) => s.field === x.name))
             terms.push(quote(x.name));
       const order = terms.length ? " ORDER BY " + terms.join(", ") : "";
-      const count = Number(
-        (await run("SELECT count(*) AS n" + from, args))[0].n,
+      const specs = Object.entries(v.totals || {}).filter(
+        ([n, op]) => op && c.some((x) => x.name === n),
       );
+      const [summary] = await run(
+        "SELECT count(*) AS n" +
+          specs.map(([n, op], i) => `,${statistic(op, n)} AS s${i}`).join("") +
+          from,
+        args,
+      );
+      const count = Number(summary.n),
+        totals = Object.fromEntries(
+          specs.map(([n], i) => [n, summary["s" + i]]),
+        );
       const rows = await run(`SELECT *${from}${order} LIMIT ? OFFSET ?`, [
         ...args,
         size,
         page * size,
       ]);
-      return { count, rows };
+      return { count, rows, totals };
     },
-    async summarize(t, c, v, search, p, subset) {
-      const q = aggregate(t, c, v, search, p, subset);
+    async summarize(t, c, v, search, p, subset, compare) {
+      const q = aggregate(t, c, v, search, p, subset, compare);
       return run(q.sql, q.args);
     },
     async save(t, c, batch) {
-      if (batch.length) await write(batch.map((m) => mutation(t, c, m)));
+      if (batch.length)
+        await write(
+          batch.map((m) =>
+            mutation(
+              t,
+              c.filter((x) => !x.virtual),
+              m,
+            ),
+          ),
+        );
     },
   };
 }

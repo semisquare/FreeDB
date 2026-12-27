@@ -32,7 +32,9 @@ import type { Col, Row, Mutation } from "./data";
 import type { View } from "./store";
 import { useMenuPosition } from "./menu";
 import { Picker } from "./Choices";
+import { aggregates } from "./query";
 type Props = {
+  totals: Row;
   bar: HTMLDivElement | null;
   rows: Row[];
   cols: Col[];
@@ -56,6 +58,7 @@ type Write = Point & { s: string | null };
 const point = (p: Point): Range => ({ a: p, b: p });
 const key = ({ x, y }: Point) => `${x}:${y}`;
 export default function Sheet({
+  totals,
   bar,
   rows,
   cols,
@@ -96,6 +99,7 @@ export default function Sheet({
   const value = ({ x, y }: Point) => rows[y]?.[cols[x]?.name];
   const lock = (p: Point) =>
     !cols[p.x] ||
+    !!cols[p.x].virtual ||
     (!!rows[p.y] && cols[p.x].pk) ||
     value(p) instanceof Uint8Array;
   const rect = range && bounds(range);
@@ -831,6 +835,34 @@ export default function Sheet({
             );
           })}
         </tbody>
+        <tfoot>
+          <tr>
+            <td title="全部匹配记录">Σ</td>
+            {cols.map(({ name }) => (
+              <td key={name}>
+                <Picker
+                  label={`${name}汇总`}
+                  items={["", ...aggregates]}
+                  format={(s) => s || "汇总"}
+                  value={v.totals?.[name] || ""}
+                  onChange={(op) =>
+                    update({ totals: { ...v.totals, [name]: op } })
+                  }
+                />
+                {v.totals?.[name] && (
+                  <strong title={String(totals[name] ?? "")}>
+                    {busy
+                      ? "…"
+                      : (totals[name]?.toLocaleString("zh-CN", {
+                          maximumFractionDigits: 6,
+                        }) ?? "—")}
+                  </strong>
+                )}
+              </td>
+            ))}
+            <td colSpan={v.formula ? 2 : 1} />
+          </tr>
+        </tfoot>
       </table>
       {bar &&
         createPortal(

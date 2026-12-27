@@ -28,6 +28,7 @@ import { Dialog } from "./main";
 import { Rules, incomplete } from "./Filters";
 import { Picker } from "./Choices";
 import { aggregates } from "./query";
+import { Indicator, Indicators, invalidSeries, RangeBar } from "./Indicators";
 import type { Adapter, Col, Row } from "./data";
 import type { Panel, View } from "./store";
 use([
@@ -83,6 +84,7 @@ function Tile({
   resize: (h: number) => void;
 }) {
   const [values, set] = useState<Row[]>([]),
+    [previous, setPrevious] = useState<number | null>(),
     [error, fail] = useState(""),
     [full, expand] = useState(false);
   const ref = useRef<HTMLDivElement>(null),
@@ -97,6 +99,11 @@ function Tile({
   const signature = JSON.stringify([
     subset?.map((row) => cols.filter((c) => c.pk).map((c) => row[c.name])),
     v.rules,
+    v.computed,
+    v.range,
+    p.series,
+    p.calculation,
+    p.comparison,
     search,
     revision,
     p.group,
@@ -113,9 +120,23 @@ function Tile({
     let live = true;
     fail("");
     set([]);
-    db.summarize(table, cols, v, search, p, subset)
-      .then((rows) => {
-        if (live) set(rows);
+    const compare =
+      p.kind === "指标" &&
+      p.comparison &&
+      !subset &&
+      v.range &&
+      v.range.preset !== "全部";
+    Promise.all([
+      db.summarize(table, cols, v, search, p, subset),
+      compare
+        ? db.summarize(table, cols, v, search, p, undefined, p.comparison)
+        : undefined,
+    ])
+      .then(([rows, old]) => {
+        if (live) {
+          set(rows);
+          setPrevious(old?.[0]?.value);
+        }
       })
       .catch((e) => {
         if (live) fail(e.message);
@@ -130,7 +151,7 @@ function Tile({
       chart = (instance.current = init(el));
     const data = values.map((r) => ({
       name: String(r.label ?? "空值"),
-      value: Number(r.value) || 0,
+      value: r.value == null ? NaN : Number(r.value),
     }));
     const names = data.map((x) => x.name),
       horizontal = p.kind === "条形图",
@@ -199,18 +220,24 @@ function Tile({
               },
               xAxis: horizontal ? axis : category,
               yAxis: horizontal ? category : axis,
-              series: [
-                {
-                  name: p.op === "记录数" ? p.op : p.metric + " · " + p.op,
+              series: [p, ...(p.calculation?.trim() ? [] : p.series || [])].map(
+                (s, i) => ({
+                  name: p.calculation?.trim()
+                    ? p.title
+                    : (i ? p.series?.[i - 1].name : p.seriesName) ||
+                      `${String.fromCharCode(65 + i)} · ${s.metric} ${s.op}`,
                   type: line ? "line" : p.kind === "散点图" ? "scatter" : "bar",
                   barMaxWidth: 62,
                   areaStyle: p.kind === "面积图" ? {} : undefined,
                   smooth: line,
+                  color: s.color,
                   itemStyle: { borderRadius: 5 },
-                  data,
+                  data: i
+                    ? values.map((r) => r[String.fromCharCode(65 + i)])
+                    : data,
                   label,
-                },
-              ],
+                }),
+              ),
             }),
     });
     const obs = new ResizeObserver(() => chart.resize());
@@ -273,24 +300,55 @@ function Tile({
         {p.scope || "全部匹配记录"}
         {p.rules?.items.length ? " · 独立筛选" : ""} ·{" "}
         {p.kind !== "指标" ? `${p.group} · 最多 ${p.limit || 50} 组 · ` : ""}
-        {p.metric} {p.op}
+        {p.calculation ||
+          (p.series?.length
+            ? `${p.series.length + 1} 个指标`
+            : `${p.metric} ${p.op}`)}
       </small>
       {error ? (
         <div className="error">{error}</div>
       ) : !values.length ? (
         <div className="empty">暂无数据</div>
       ) : p.kind === "指标" ? (
-        <h1 style={{ margin: "auto", fontSize: 40, color: p.color }}>
-          {values[0].value?.toLocaleString() ?? "—"}
-        </h1>
+        <Indicator {...{ p, v, previous }} value={values[0].value} />
       ) : p.kind === "汇总表" ? (
         <div style={{ overflow: "auto" }}>
-          {values.map((r, i) => (
-            <p className="stat" key={i}>
-              {r.label ?? "空值"}
-              <b>{r.value}</b>
-            </p>
-          ))}
+          <div
+            className="matrix"
+            style={{
+              gridTemplateColumns: `repeat(${2 + (p.calculation?.trim() ? 0 : p.series?.length || 0)},minmax(max-content,1fr))`,
+            }}
+          >
+            <strong>{p.group}</strong>
+            <strong>
+              {p.calculation?.trim() || p.seriesName || p.metric || p.op}
+            </strong>
+            {!p.calculation?.trim() &&
+              p.series?.map((s, j) => (
+                <strong key={j}>{s.name || s.metric || s.op}</strong>
+              ))}
+            {values.flatMap((r, i) =>
+              [
+                r.label,
+                r.value,
+                ...(p.calculation?.trim()
+                  ? []
+                  : (p.series || []).map(
+                      (_, j) => r[String.fromCharCode(66 + j)],
+                    )),
+              ].map((value, j) => (
+                <span key={`${i}_${j}`}>
+                  {value == null
+                    ? "—"
+                    : j && typeof value === "number"
+                      ? value.toLocaleString("zh-CN", {
+                          maximumFractionDigits: 6,
+                        })
+                      : String(value)}
+                </span>
+              )),
+            )}
+          </div>
         </div>
       ) : (
         <div ref={ref} style={{ flex: 1, minHeight: 0 }} />
@@ -344,7 +402,8 @@ export default function Dashboard({
   const panels = v.panels || [basic];
   const invalid =
     draft &&
-    (incomplete(draft.rules) ||
+    (!!invalidSeries(draft, names) ||
+      incomplete(draft.rules) ||
       (draft.op !== "记录数" && !names.includes(draft.metric)));
   function change(p: Partial<Panel>) {
     set({ ...draft!, ...p });
@@ -358,6 +417,10 @@ export default function Dashboard({
   }
   return (
     <div className="dashboard">
+      <RangeBar
+        key={JSON.stringify([v.name, v.range])}
+        {...{ v, names, update }}
+      />
       <div className="stat">
         <small>拖动图表排序 · 拖动右下角调整高度</small>
         <button
@@ -406,6 +469,7 @@ export default function Dashboard({
           <div
             key={p.id}
             className={p.wide ? "wide" : ""}
+            style={{ "--span": p.span || 3 } as React.CSSProperties}
             draggable
             onDragStart={() => (drag.current = p.id)}
             onDragEnd={() => (drag.current = "")}
@@ -541,12 +605,19 @@ export default function Dashboard({
                 ]}
               />
             </label>
-            <small>“全表”忽略视图搜索及筛选。以下条件仅作用于本图。</small>
+            <small>
+              “全表”忽略视图搜索及普通筛选，保留全局日期范围。以下为指标 A
+              的独立筛选。
+            </small>
             <Rules
               names={names}
               g={draft.rules || { items: [] }}
               set={(rules) => change({ rules })}
             />
+            <Indicators p={draft} {...{ names, change }} />
+            {invalidSeries(draft, names) && (
+              <small className="error">{invalidSeries(draft, names)}</small>
+            )}
             <div className="stat">
               <input
                 type="color"
