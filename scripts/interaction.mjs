@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { exercisePaste } from "./workspace.mjs";
 import { pick } from "./menus.mjs";
 import { chromium } from "playwright-core";
 const browser = await chromium.launch({
@@ -28,7 +29,7 @@ const value = async (x, y, t) =>
   );
 try {
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:4173/");
-  await page.getByText("共 128 条记录").waitFor();
+  await exercisePaste(page, { columns: true });
   await btn("新建数据表").click();
   await btn("创建表").click();
   await cell(0, 0).dblclick();
@@ -84,12 +85,12 @@ try {
   await page.getByText("共 2 条记录").waitFor();
   await btn("表格").click();
   await page.getByText("共 4 条记录").waitFor();
-  await btn("订单明细").click();
+  await btn("T1").click();
   await btn("图表").click();
   await btn("添加图表").click();
   await pick(page, "类型", "指标");
   await btn("保存图表").click();
-  await page.locator(".tile h1").getByText("128").waitFor();
+  await page.locator(".tile h1").getByText("23").waitFor();
   for (const [scope, count] of [
     ["当前页", "20"],
     ["勾选记录", "1"],
@@ -105,8 +106,8 @@ try {
   }
   await btn("表格").click();
   await btn("编辑").click();
-  await cell(4, 0).click();
-  await cell(4, 0).evaluate((el) => {
+  await cell(3, 0).click();
+  await cell(3, 0).evaluate((el) => {
     const clipboardData = new DataTransfer();
     clipboardData.setData("text/plain", "456\n错误");
     el.dispatchEvent(
@@ -114,15 +115,12 @@ try {
     );
   });
   await page.getByText("请输入有效数字，整数需在安全范围内").waitFor();
-  await value(4, 0, "¥ 1,299.00");
-  await page
-    .locator(".branch")
-    .getByText("订单明细")
-    .click({ button: "right" });
+  await value(3, 0, "0");
+  await page.locator(".branch").getByText("T1").click({ button: "right" });
   page.once("dialog", (d) => d.accept("临时副本"));
   await btn("复制表格").click();
   await page.getByRole("heading", { name: "临时副本" }).waitFor();
-  await page.getByText("共 128 条记录").waitFor();
+  await page.getByText("共 23 条记录").waitFor();
   await page
     .locator(".branch")
     .getByText("临时副本")
@@ -130,12 +128,20 @@ try {
   page.once("dialog", (d) => d.accept("临时副本"));
   await btn("清空记录").click();
   await page.getByText("共 0 条记录").waitFor();
+  await page.locator("td[data-pos]").first().waitFor({ state: "detached" });
   await btn("编辑").click();
+  await btn("字段").click();
+  await page
+    .locator("dialog .stat")
+    .filter({ hasText: "_id" })
+    .locator("input")
+    .check();
+  await btn("关闭").click();
   await cell(0, 0).click();
   page.once("dialog", (d) => d.accept());
   await cell(0, 0).evaluate((el) => {
     const clipboardData = new DataTransfer();
-    clipboardData.setData("text/plain", "duplicate\nduplicate");
+    clipboardData.setData("text/plain", "1\n1");
     el.dispatchEvent(
       new ClipboardEvent("paste", { bubbles: true, clipboardData }),
     );
@@ -145,8 +151,8 @@ try {
   await page.getByRole("heading", { name: "临时副本" }).waitFor();
   await page.getByText("只读预览", { exact: true }).waitFor();
   await page.getByText("共 0 条记录").waitFor();
-  await page.locator(".branch").getByText("订单明细").click();
-  await page.getByText("共 128 条记录").waitFor();
+  await page.locator(".branch").getByText("T1").click();
+  await page.getByText("共 23 条记录").waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "Sheet fill, paste, undo, redo, quick add field, custom cards, filters, restore and all-page KPI passed",

@@ -55,15 +55,6 @@ type Props = {
 type Write = Point & { s: string | null };
 const point = (p: Point): Range => ({ a: p, b: p });
 const key = ({ x, y }: Point) => `${x}:${y}`;
-const sizes: Record<string, number> = {
-  商品名称: 172,
-  订单编号: 136,
-  客户姓名: 136,
-  订单状态: 130,
-  订单金额: 144,
-  下单日期: 150,
-  支付方式: 135,
-};
 export default function Sheet({
   bar,
   rows,
@@ -101,7 +92,7 @@ export default function Sheet({
   const total = rows.length,
     blank = edit && last,
     limit = total + (blank ? 1 : 0);
-  const width = (c: Col) => v.width?.[c.name] || sizes[c.name] || 156;
+  const width = (c: Col) => v.width?.[c.name] || 156;
   const value = ({ x, y }: Point) => rows[y]?.[cols[x]?.name];
   const lock = (p: Point) =>
     !cols[p.x] ||

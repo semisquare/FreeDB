@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { exercisePaste } from "./workspace.mjs";
 import { pick, inBounds } from "./menus.mjs";
 import { chromium } from "playwright-core";
 const browser = await chromium.launch({
@@ -13,11 +14,11 @@ try {
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => errors.push(e.message));
   const btn = (name) => page.getByRole("button", { name, exact: true }).first();
-  const ready = () => page.getByText("共 128 条记录").waitFor();
+  const ready = () => page.getByText("共 23 条记录").waitFor();
   await page.goto(base);
-  await ready();
+  await exercisePaste(page);
   await btn("编辑").click();
-  await page.getByText("无线降噪耳机", { exact: true }).first().dblclick();
+  await page.locator('[data-pos="0:0"]').dblclick();
   const input = page.locator("td input:not([type=checkbox])");
   await input.fill("持久化测试");
   await input.press("Enter");
@@ -30,7 +31,7 @@ try {
   await btn("新增记录").click();
   await page.locator("dialog input").first().fill("TEST-123");
   await btn("保存记录").click();
-  await page.getByText("共 129 条记录").waitFor();
+  await page.getByText("共 24 条记录").waitFor();
   await page.locator("input[type=search]").fill("TEST-123");
   await page.getByText("TEST-123").waitFor();
   await btn("记录详情").click();
@@ -66,10 +67,12 @@ try {
   await btn("清理缓存").click();
   await ready();
   await page.getByText("持久化测试").waitFor();
-  await btn("客户信息").click();
-  await page.getByText("共 20 条记录").waitFor();
+  await btn("新建数据表").click();
+  await page.getByLabel("表名", { exact: true }).fill("T2");
+  await btn("创建表").click();
+  await page.getByRole("heading", { name: "T2" }).waitFor();
   await page.reload();
-  await page.getByText("共 20 条记录").waitFor();
+  await page.getByRole("heading", { name: "T2" }).waitFor();
   await btn("连接数据库").click();
   await btn("SQLite").click();
   await btn("新建数据库").click();
@@ -118,15 +121,15 @@ try {
   await page.getByRole("heading", { name: "已改名" }).waitFor();
   await page.locator("th").getByText("姓名").waitFor();
   assert.equal(await page.locator("th").getByText("价格").count(), 0);
-  await btn("电商示例库").click();
-  await page.getByText("共 20 条记录").waitFor();
+  await btn("UI-Test").click();
+  await page.getByRole("heading", { name: "T2" }).waitFor();
   assert.equal(await tabs.count(), 2);
   assert.equal(await tabs.getByText("已改名").count(), 0);
   await tabs.first().click({ button: "right" });
   await page.getByRole("menuitem", { name: "关闭其他标签页" }).click();
   await ready();
   assert.equal(await tabs.count(), 1);
-  await btn("客户信息").click();
+  await btn("T2").click();
   await tabs.last().click({ button: "right" });
   await page.getByRole("menuitem", { name: "关闭标签页" }).click();
   await ready();
@@ -321,7 +324,7 @@ try {
   });
   phone.setDefaultTimeout(8000);
   await phone.goto(base);
-  await phone.getByText("共 128 条记录").waitFor();
+  await exercisePaste(phone);
   await phone.getByRole("button", { name: "编辑", exact: true }).tap();
   await phone.getByLabel("填充模式").tap();
   await inBounds(phone.locator(".pickMenu"));
@@ -340,13 +343,13 @@ try {
       bounds.y + bounds.height <= 812,
   );
   await phone.getByRole("option", { name: "10 条 / 页", exact: true }).tap();
-  await phone.getByText("1 / 13", { exact: true }).waitFor();
+  await phone.getByText("1 / 3", { exact: true }).waitFor();
   await phone.locator("td").nth(1).tap();
   await phone.getByRole("heading", { name: "记录详情" }).waitFor();
   await phone.getByLabel("关闭", { exact: true }).tap();
   await phone.getByLabel("数据库列表").tap();
-  await phone.getByText("商品目录").tap();
-  await phone.getByText("共 12 条记录").waitFor();
+  await phone.locator(".branch").getByText("T1").tap();
+  await phone.getByText("共 23 条记录").waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "SQLite CRUD + schema changes, isolated tabs and close menu, restore, search, charts, cards, responsive layouts, offline, cleanup, mocked Turso creation, vault unlock and mobile touch passed",

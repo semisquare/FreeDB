@@ -1013,21 +1013,6 @@ function App() {
               <button disabled={busy} className="primary">
                 {busy ? "正在连接…" : "连接并打开"}
               </button>
-              {modal === "连接数据库" && !list.some((s) => s.id === "demo") && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    open(
-                      { id: "demo", name: "电商示例库", kind: "SQLite" },
-                      undefined,
-                      true,
-                    )
-                  }
-                >
-                  创建本地示例库
-                </button>
-              )}
             </form>
           )}
           {modal === "管理连接" && target && (

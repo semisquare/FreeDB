@@ -20,7 +20,7 @@ import type { Col, Row } from "./data";
 import { Tag } from "./Choices";
 export function format(c: Col) {
   if (/bool/i.test(c.type)) return "复选框";
-  if (c.name === "订单金额" || c.name === "单价") return "货币";
+  if (/(金额|单价)$/.test(c.name)) return "货币";
   if (/姓名/.test(c.name)) return "使用者";
   if (/状态|等级/.test(c.name)) return "单选";
   if (/timestamp|datetime/i.test(c.type)) return "时间戳";
@@ -123,7 +123,7 @@ export function Cell({
         })}
       </span>
     );
-  if (name === "订单编号") return <span className="code">{s}</span>;
+  if (name.endsWith("编号")) return <span className="code">{s}</span>;
   return <>{s}</>;
 }
 export function convert(s: string, c: Col, type: string) {

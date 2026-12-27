@@ -8,7 +8,7 @@ FreeDB is a static browser workspace for SQLite and Turso. It has no application
 
 ## Run
 
-Use Node 22 and pnpm 9.15.9. Run `pnpm install --frozen-lockfile`, then `pnpm dev`. The first visit creates a sample SQLite database in this browser. Use `pnpm build` and `pnpm preview` for the production build. With Edge installed, run `node scripts/check.mjs` in a second terminal against the default preview URL. Set `BROWSER=chrome` or `BASE_URL` as needed.
+Use Node 22 and pnpm 9.15.9. Run `pnpm install --frozen-lockfile`, then `pnpm dev`. On first visit, connect to Turso or create or import a SQLite database. Use `pnpm build` and `pnpm preview` for the production build. With Edge installed, run `node scripts/check.mjs` in a second terminal against the default preview URL. Set `BROWSER=chrome` or `BASE_URL` as needed.
 
 Only `dist/` is needed on a trusted HTTPS static host. GitHub Actions checks the build and publishes `dist/` to GitHub Pages from `main`. Pull requests run checks only. Never commit credentials, data exports, or private files, including in `public/`. The service worker stores only the versioned application files, including SQLite WebAssembly. Reopen online after clearing offline assets before relying on offline access.
 

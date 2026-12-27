@@ -1,6 +1,5 @@
 import wasm from "sql.js/dist/sql-wasm.wasm?url";
 import { files, type Source, type View, type Panel } from "./store";
-import { seed } from "./sample";
 import { statement, type Change } from "./schema";
 import { quote, where, aggregate } from "./query";
 export type Row = Record<string, any>;
@@ -127,16 +126,13 @@ export async function connect(
     const { default: init } = await import("sql.js");
     const SQL = await init({ locateFile: () => wasm });
     const file = await files.get(s.id);
-    if (!file && !bytes && !create && s.id !== "demo")
-      throw Error("没有找到本地数据库");
+    if (!file && !bytes && !create) throw Error("没有找到本地数据库");
     let db = new SQL.Database(file?.bytes || bytes),
       rev = file?.rev || 0;
-    if (!file && !bytes) {
-      if (create)
-        db.run(
-          `CREATE TABLE ${quote(create.name)} ("_id" INTEGER PRIMARY KEY AUTOINCREMENT,${create.fields.map((f) => quote(f) + " TEXT")})`,
-        );
-      else seed(db);
+    if (!file && !bytes && create) {
+      db.run(
+        `CREATE TABLE ${quote(create.name)} ("_id" INTEGER PRIMARY KEY AUTOINCREMENT,${create.fields.map((f) => quote(f) + " TEXT")})`,
+      );
     }
     const persist = async (target = db) => {
       const snapshot = target.export();

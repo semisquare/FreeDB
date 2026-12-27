@@ -94,7 +94,7 @@ export async function removeSource(id: string) {
   });
 }
 export async function initialize() {
-  await db.transaction("rw", [sources, prefs], async () => {
+  await db.transaction("rw", [sources, prefs, files], async () => {
     const legacy = await prefs.get("tabs");
     if (legacy) {
       const last = await prefs.get("last");
@@ -111,10 +111,28 @@ export async function initialize() {
       }
       await prefs.delete("tabs");
     }
-    if (!(await prefs.get("initialized"))) {
-      await sources.put({ id: "demo", name: "电商示例库", kind: "SQLite" });
-      await prefs.put({ id: "initialized" });
+    // Only the retired built-in connection had this reserved ID. Revision 1
+    // was created on first open; every successful write increments it.
+    const old = await sources.get("demo");
+    if (old?.kind === "SQLite" && (await prefs.get("initialized"))) {
+      const file = await files.get(old.id);
+      if (!file || file.rev === 1) {
+        await removeSource(old.id);
+        if ((await prefs.get("last"))?.idSource === old.id)
+          await prefs.delete("last");
+        const stars = await prefs.get("stars");
+        if (stars)
+          await prefs.put({
+            ...stars,
+            items: stars.items.filter(
+              (s: string) => !s.startsWith(old.id + ":"),
+            ),
+          });
+      } else {
+        await sources.update(old.id, { name: "本地 SQLite（已修改）" });
+      }
     }
+    await prefs.delete("initialized");
   });
   return available();
 }
