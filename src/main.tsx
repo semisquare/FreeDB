@@ -6,6 +6,7 @@ import {
   Database,
   ChevronRight,
   Table2,
+  Columns3,
   Star,
   Settings2,
   HardDrive,
@@ -31,6 +32,7 @@ import {
 import { connect, endpoint, type Adapter } from "./data";
 import {
   files,
+  adjustView,
   initialize,
   key,
   prefs,
@@ -43,6 +45,9 @@ import {
   type Source,
 } from "./store";
 import Grid from "./Grid";
+import Tabs from "./Tabs";
+import Structure from "./Structure";
+import type { Change } from "./schema";
 import "./style.css";
 export function Dialog({
   title,
@@ -136,7 +141,6 @@ function App() {
         last = await prefs.get("last");
       setList(l);
       setStars((await prefs.get("stars"))?.items || []);
-      setTabs((await prefs.get("tabs"))?.items || []);
       const s = l.find((x) => x.id === last?.idSource) || l[0];
       if (s) await open(s, last?.table);
       else setModal("连接数据库");
@@ -155,21 +159,25 @@ function App() {
       setError("");
     }
   };
-  function saveTabs(items: string[]) {
-    setTabs(items);
-    prefs.put({ id: "tabs", items }).catch(() => toast("无法保存标签页"));
-  }
-  function choose(s: Source, t: string) {
+  function choose(s: Source, t: string, opened = tabs) {
+    if (t && !active.current?.tables.includes(t)) {
+      toast("找不到此表，请刷新表列表");
+      return;
+    }
     setTable(t);
     setFold(false);
     setSide(false);
     setError("");
-    setTabs((prev) => {
-      if (!t || prev.includes(key(s.id, t))) return prev;
-      const items = [...prev, key(s.id, t)].slice(-12);
-      prefs.put({ id: "tabs", items }).catch(() => toast("无法保存标签页"));
-      return items;
-    });
+    const items = t && !opened.includes(t) ? [...opened, t] : opened;
+    setTabs(items);
+    prefs
+      .put({
+        id: "tabs/" + s.id,
+        items,
+        active: t,
+        closed: !t && !!active.current?.tables.length,
+      })
+      .catch(() => toast("无法保存标签页"));
     prefs
       .put({ id: "last", idSource: s.id, table: t })
       .catch(() => toast("工作区保存失败"));
@@ -191,11 +199,16 @@ function App() {
     setError("");
     try {
       const a = await connect(s, file, create);
-      if (!a.tables.length && s.kind !== "Turso") {
-        a.close();
-        throw Error("未找到可用数据表");
-      }
-      const next = t && a.tables.includes(t) ? t : (a.tables[0] ?? "");
+      const saved = await prefs.get("tabs/" + s.id);
+      const opened: string[] =
+        saved?.items.filter((n: string) => a.tables.includes(n)) || [];
+      const requested = t ?? saved?.active;
+      const next =
+        requested && a.tables.includes(requested)
+          ? requested
+          : requested === "" && saved?.closed
+            ? ""
+            : (opened.at(-1) ?? a.tables[0] ?? "");
       if (next && s.kind !== "SQLite") await a.columns(next);
       if (fresh) {
         await sources.put(s);
@@ -205,7 +218,7 @@ function App() {
       active.current = a;
       setCurrent(s);
       setDb(a);
-      choose(s, next);
+      choose(s, next, opened);
       setRefresh((r) => r + 1);
       setModal("");
     } catch (e) {
@@ -315,7 +328,6 @@ function App() {
       return;
     await removeSource(s.id);
     tokens.delete(s.id);
-    saveTabs(tabs.filter((x) => !x.startsWith(s.id + ":")));
     const items = stars.filter((k) => !k.startsWith(s.id + ":"));
     setStars(items);
     await prefs.put({ id: "stars", items });
@@ -328,6 +340,55 @@ function App() {
       setDb(undefined);
       setCurrent(undefined);
       if (l.length) await open(l[0]);
+    }
+  }
+  async function changeSchema(change: Change) {
+    if (!current || !db?.alter || saving || busy) return;
+    setBusy(true);
+    try {
+      await db.alter(change);
+      const id = current.id;
+      let next = table,
+        items = tabs;
+      if (change.action === "create") next = change.table;
+      if (change.action === "drop" || change.action === "rename") {
+        const replacement = change.action === "drop" ? "" : change.name;
+        items = tabs
+          .map((n) => (n === table ? replacement : n))
+          .filter(Boolean);
+        next = replacement || items[tabs.indexOf(table)] || items.at(-1) || "";
+        const changed = stars
+          .map((k) =>
+            k === key(id, table)
+              ? replacement
+                ? key(id, replacement)
+                : ""
+              : k,
+          )
+          .filter(Boolean);
+        setStars(changed);
+        prefs
+          .put({ id: "stars", items: changed })
+          .catch(() => toast("收藏更新失败"));
+        await adjustView(id, table, replacement).catch(() =>
+          toast("本地视图更新失败"),
+        );
+      }
+      if (change.action === "renameColumn" || change.action === "dropColumn") {
+        await adjustView(
+          id,
+          table,
+          undefined,
+          change.column,
+          change.action === "renameColumn" ? change.name : undefined,
+        ).catch(() => toast("本地视图更新失败"));
+      }
+      choose(current, next, items);
+      setRefresh((n) => n + 1);
+      setModal("");
+      toast("数据库结构已更新");
+    } finally {
+      setBusy(false);
     }
   }
   const sourceIcon = (s: Source) =>
@@ -394,6 +455,19 @@ function App() {
               </div>
               {current?.id === s.id && !fold && (
                 <div className="branch">
+                  {db?.alter && (
+                    <button
+                      className="teal"
+                      disabled={busy || saving}
+                      onClick={() => show("新建数据表")}
+                    >
+                      <Plus />
+                      新建数据表
+                    </button>
+                  )}
+                  {s.kind === "Supabase" && (
+                    <p className="hint">Data API 不支持表结构变更</p>
+                  )}
                   {db?.tables.map((t) => (
                     <button
                       key={t}
@@ -471,6 +545,16 @@ function App() {
             </>
           )}
           <div className="spacer" />
+          {current && table && db?.alter && (
+            <button
+              className="outline structureBtn"
+              disabled={saving || busy}
+              onClick={() => show("管理表结构")}
+            >
+              <Columns3 />
+              表结构
+            </button>
+          )}
           {db && (
             <span className="connected">
               <i />
@@ -501,46 +585,54 @@ function App() {
             <Settings2 />
           </button>
         </header>
-        {tabs.length > 1 && (
-          <div className="tabs">
-            {tabs.map((k) => {
-              const s = list.find((x) => k.startsWith(x.id + ":")),
-                t = k.slice(k.indexOf(":") + 1);
-              return (
-                s && (
-                  <div key={k} className={starKey === k ? "here" : ""}>
-                    <button
-                      disabled={saving || busy}
-                      title={`${s.name} / ${t}`}
-                      onClick={() =>
-                        s.id === current?.id ? choose(s, t) : open(s, t)
-                      }
-                    >
-                      <Table2 />
-                      {t}
-                    </button>
-                    {starKey !== k && (
-                      <button
-                        disabled={saving || busy}
-                        aria-label={"关闭标签 " + t}
-                        onClick={() => saveTabs(tabs.filter((x) => x !== k))}
-                      >
-                        <X />
-                      </button>
-                    )}
-                  </div>
-                )
-              );
-            })}
-          </div>
+        {current && db && (
+          <Tabs
+            key={current.id}
+            items={tabs}
+            active={table}
+            disabled={saving || busy}
+            select={(t) => choose(current, t)}
+            close={(items, next) => choose(current, next, items)}
+          />
         )}
         {error && !modal && <div className="error">{error}</div>}
-        {current && db && !db.tables.length ? (
-          <div className="empty">
-            <h2>已连接，暂无可显示的普通表</h2>
-            <p>请核对数据库地址，或在 Turso 控制台创建普通表后刷新。视图和虚拟表不在列表中。</p>
-            <button className="outline" disabled={busy} onClick={() => open(current)}>
-              <RefreshCw className={busy ? "spin" : ""} />刷新表列表
+        {current && db && !table ? (
+          <div className="empty noTable">
+            <h2>
+              {db.tables.length
+                ? "没有打开的标签页"
+                : "已连接，暂无可显示的普通表"}
+            </h2>
+            <p>
+              {db.tables.length
+                ? "从数据库列表选择一张表重新打开。"
+                : "可以新建数据表，或刷新查看最新表列表。"}
+            </p>
+            {db.alter && (
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => show("新建数据表")}
+              >
+                <Plus />
+                新建数据表
+              </button>
+            )}
+            {!!db.tables.length && (
+              <button
+                className="outline"
+                onClick={() => choose(current, db.tables[0])}
+              >
+                打开 {db.tables[0]}
+              </button>
+            )}
+            <button
+              className="outline"
+              disabled={busy}
+              onClick={() => open(current)}
+            >
+              <RefreshCw className={busy ? "spin" : ""} />
+              刷新表列表
             </button>
           </div>
         ) : current && db ? (
@@ -570,6 +662,18 @@ function App() {
       )}
       {modal && (
         <Dialog title={modal} close={close}>
+          {current &&
+            db &&
+            (modal === "新建数据表" || modal === "管理表结构") && (
+              <Structure
+                db={db}
+                table={table}
+                source={current.name}
+                create={modal === "新建数据表"}
+                busy={busy}
+                apply={changeSchema}
+              />
+            )}
           {(modal === "连接数据库" || modal === "解锁连接") && (
             <form
               onSubmit={(e) => {

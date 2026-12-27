@@ -12,6 +12,10 @@ Only `dist/` is needed on a trusted HTTPS static host. The repository's CI build
 
 ## Data and permissions
 
+Open tabs and the selected table are saved independently per connection. Right-click a tab or use the overflow menu to close one, others, or all tabs for the current database.
+
+SQLite and Turso support creating, renaming and dropping tables and adding, renaming and dropping columns. Review the generated SQL before executing; back up first, especially when foreign keys may cascade. Turso requires appropriate write privileges. Supabase Data API connections do not support schema changes.
+
 - SQLite files up to 50 MiB are imported as copies. Download the updated copy from the connection menu. Local writes serialize the database, so use smaller files on mobile.
 - Turso uses the database URL and a database token over HTTPS. Supabase uses its Data API with a publishable or legacy anon key, subject to grants and RLS. Only simple table identifiers are supported for Supabase. If OpenAPI metadata is unavailable, supply a comma-separated table list; edits require a detected primary key.
 - Start with read-only credentials. Preview mode is a UI safeguard. Use trusted origins and least privilege. Secrets stay in memory until reload unless you enter a local passphrase for encrypted storage. The browser sends credentials directly to the provider. Same-origin scripts can access unlocked data.

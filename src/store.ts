@@ -36,6 +36,7 @@ export async function removeSource(id: string) {
   await db.transaction("rw", [sources, files, prefs], async () => {
     await sources.delete(id);
     await files.delete(id);
+    await prefs.delete("tabs/" + id);
     await prefs
       .where("id")
       .startsWith(id + ":")
@@ -44,12 +45,71 @@ export async function removeSource(id: string) {
 }
 export async function initialize() {
   await db.transaction("rw", [sources, prefs], async () => {
+    const legacy = await prefs.get("tabs");
+    if (legacy) {
+      const last = await prefs.get("last");
+      for (const id of await sources.toCollection().primaryKeys()) {
+        const items = legacy.items
+          .filter((k: string) => k.startsWith(id + ":"))
+          .map((k: string) => k.slice(id.length + 1));
+        if (items.length)
+          await prefs.put({
+            id: "tabs/" + id,
+            items,
+            active: last?.idSource === id ? last.table : items.at(-1),
+          });
+      }
+      await prefs.delete("tabs");
+    }
     if (!(await prefs.get("initialized"))) {
       await sources.put({ id: "demo", name: "电商示例库", kind: "SQLite" });
       await prefs.put({ id: "initialized" });
     }
   });
   return sources.toArray();
+}
+export async function adjustView(
+  id: string,
+  table: string,
+  next?: string,
+  column?: string,
+  rename?: string,
+) {
+  const old = key(id, table);
+  await db.transaction("rw", prefs, async () => {
+    if (column) {
+      const p = await prefs.get(old);
+      if (!p?.view) return;
+      const view: View = p.view;
+      for (const prop of ["width", "options", "formats"] as const) {
+        const obj = view[prop];
+        if (!obj || !Object.hasOwn(obj, column)) continue;
+        view[prop] = Object.fromEntries(
+          Object.entries(obj)
+            .filter(([name]) => name !== column || rename)
+            .map(([name, value]) => [name === column ? rename : name, value]),
+        );
+      }
+      for (const prop of ["order", "hidden"] as const)
+        view[prop] = view[prop]
+          ?.filter((n) => n !== column || rename)
+          .map((n) => (n === column ? rename! : n));
+      for (const prop of ["sort", "filter", "chart", "metric"] as const)
+        if (view[prop] === column) view[prop] = rename;
+      if (rename)
+        view.formula = view.formula?.replaceAll(
+          `{${column}}`,
+          () => `{${rename}}`,
+        );
+      await prefs.put(p);
+    } else {
+      for (const suffix of ["", ":scroll"]) {
+        const p = await prefs.get(old + suffix);
+        await prefs.delete(old + suffix);
+        if (p && next) await prefs.put({ ...p, id: key(id, next) + suffix });
+      }
+    }
+  });
 }
 export const tokens = new Map<string, string>();
 async function derive(pass: string, salt: Uint8Array) {

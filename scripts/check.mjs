@@ -79,6 +79,66 @@ try {
   await page.getByLabel("任务名称", { exact: true }).fill("第一条");
   await btn("保存记录").click();
   await page.getByText("第一条").waitFor();
+  const tabs = page.locator(".tabs > div");
+  assert.equal(await tabs.count(), 1);
+  await btn("新建数据表").click();
+  await page.getByLabel("表名", { exact: true }).fill('测试 "表"');
+  await page.getByLabel("字段名 2").fill("姓名");
+  await btn("创建表").click();
+  await page.getByRole("heading", { name: '测试 "表"' }).waitFor();
+  await btn("表结构").click();
+  await page.getByLabel("字段名 1").fill("金额");
+  await page.getByLabel("字段类型 1").selectOption("REAL");
+  await btn("添加字段").click();
+  await page.locator("th").getByText("金额").waitFor();
+  await btn("表结构").click();
+  await page.getByLabel("操作").selectOption("renameColumn");
+  await page.getByLabel("选择字段").selectOption("金额");
+  await page.getByLabel("新字段名").fill("价格");
+  await btn("重命名字段").click();
+  await page.locator("th").getByText("价格").waitFor();
+  await btn("表结构").click();
+  await page.getByLabel("操作").selectOption("dropColumn");
+  await page.getByLabel("选择字段").selectOption("价格");
+  assert.equal(await btn("删除字段").isDisabled(), true);
+  await page.getByLabel("确认删除").fill("价格");
+  await btn("删除字段").click();
+  await page.locator("dialog").waitFor({ state: "hidden" });
+  await btn("表结构").click();
+  await page.getByLabel("操作").selectOption("rename");
+  await page.getByLabel("新表名").fill("已改名");
+  await btn("重命名表").click();
+  await page.getByRole("heading", { name: "已改名" }).waitFor();
+  await page.reload();
+  await page.getByRole("heading", { name: "已改名" }).waitFor();
+  await page.locator("th").getByText("姓名").waitFor();
+  assert.equal(await page.locator("th").getByText("价格").count(), 0);
+  await btn("电商示例库").click();
+  await page.getByText("共 20 条记录").waitFor();
+  assert.equal(await tabs.count(), 2);
+  assert.equal(await tabs.getByText("已改名").count(), 0);
+  await tabs.first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "关闭其他标签页" }).click();
+  await ready();
+  assert.equal(await tabs.count(), 1);
+  await btn("客户信息").click();
+  await tabs.last().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "关闭标签页" }).click();
+  await ready();
+  await btn("标签页菜单").click();
+  await page.getByRole("menuitem", { name: "关闭全部标签页" }).click();
+  await page.getByText("没有打开的标签页").waitFor();
+  await page.reload();
+  await page.getByText("没有打开的标签页").waitFor();
+  await btn("SQLite").click();
+  await page.getByRole("heading", { name: "已改名" }).waitFor();
+  assert.equal(await tabs.count(), 2);
+  await btn("表结构").click();
+  await page.getByLabel("操作").selectOption("drop");
+  await page.getByLabel("确认删除").fill("已改名");
+  await btn("删除表").click();
+  await page.getByText("第一条").waitFor();
+  assert.equal(await tabs.count(), 1);
   // Mock only the provider origin. No test tokens leave this browser.
   await page.route("https://example.supabase.co/**", (route) => {
     const root = new URL(route.request().url()).pathname === "/rest/v1/";
@@ -116,12 +176,29 @@ try {
   await page.locator("[name=pass]").fill("local-test-only");
   await btn("连接并打开").click();
   await page.getByText("模拟云端记录").waitFor();
-  let emptyTurso = true;
+  let emptyTurso = true,
+    createdSQL = "";
   await page.route("https://mock.turso.io/**", (route) => {
     const requests = route.request().postDataJSON()?.requests || [];
     const results = requests.map(({ type, stmt }) => {
       if (type === "close") return { type: "ok", response: { type: "close" } };
       const sql = stmt.sql;
+      if (sql.startsWith("CREATE TABLE")) {
+        createdSQL = sql;
+        emptyTurso = false;
+        return {
+          type: "ok",
+          response: {
+            type: "execute",
+            result: {
+              cols: [],
+              rows: [],
+              affected_row_count: 0,
+              last_insert_rowid: null,
+            },
+          },
+        };
+      }
       const row = sql.includes("sqlite_schema")
         ? { name: "tasks" }
         : sql.includes("PRAGMA")
@@ -154,8 +231,19 @@ try {
   await page.locator("[name=token]").fill("fake-db-token");
   await btn("连接并打开").click();
   await page.getByText("已连接，暂无可显示的普通表").waitFor();
-  emptyTurso = false;
-  await btn("刷新表列表").click();
+  await page
+    .locator("main")
+    .getByRole("button", { name: "新建数据表" })
+    .click();
+  await page.getByLabel("表名", { exact: true }).fill("tasks");
+  await page.getByLabel("字段名 2").fill("title");
+  await btn("创建表").click();
+  await page.getByRole("heading", { name: "tasks" }).waitFor();
+  assert.match(
+    createdSQL,
+    /CREATE TABLE "tasks"[\s\S]*"id" INTEGER PRIMARY KEY AUTOINCREMENT[\s\S]*"title" TEXT/,
+  );
+  await btn("刷新数据").click();
   await page
     .getByText("Turso 模拟记录")
     .waitFor()
@@ -179,7 +267,7 @@ try {
   await phone.getByText("共 12 条记录").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "SQLite CRUD + creation, restore, search, charts, cards, responsive layouts, offline, cleanup, mocked Supabase and Turso, vault unlock and mobile touch passed",
+    "SQLite CRUD + schema changes, isolated tabs and close menu, restore, search, charts, cards, responsive layouts, offline, cleanup, mocked Supabase and Turso creation, vault unlock and mobile touch passed",
   );
 } finally {
   await browser.close();

@@ -1,9 +1,11 @@
 import wasm from "sql.js/dist/sql-wasm.wasm?url";
 import { files, tokens, type Source, type View } from "./store";
 import { seed } from "./sample";
+import { statement, type Change } from "./schema";
 export type Row = Record<string, any>;
 export type Col = { name: string; type: string; pk: boolean };
 export type Adapter = {
+  alter?: (change: Change) => Promise<void>;
   tables: string[];
   columns: (table: string) => Promise<Col[]>;
   read: (
@@ -152,7 +154,11 @@ export async function connect(
       },
     };
   }
-  let run: (sql: string, args?: any[], write?: boolean) => Promise<Row[]>,
+  let run: (
+      sql: string,
+      args?: any[],
+      write?: boolean | "schema",
+    ) => Promise<Row[]>,
     close: () => void;
   if (s.kind === "Turso") {
     const { createClient } = await import("@libsql/client/web");
@@ -163,7 +169,7 @@ export async function connect(
     });
     run = async (sql, args = [], write) => {
       const result = await client.execute({ sql, args });
-      if (write && result.rowsAffected !== 1) throw Error(conflict);
+      if (write === true && result.rowsAffected !== 1) throw Error(conflict);
       return result.rows as Row[];
     };
     close = () => client.close();
@@ -203,7 +209,8 @@ export async function connect(
         try {
           copy.run("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
           copy.run(sql, args);
-          if (copy.getRowsModified() !== 1) throw Error(conflict);
+          if (write === true && copy.getRowsModified() !== 1)
+            throw Error(conflict);
           await persist(copy);
           db.close();
           db = copy;
@@ -255,6 +262,16 @@ export async function connect(
   return {
     tables,
     close,
+    async alter(change) {
+      if (change.action !== "create" && !tables.includes(change.table))
+        throw Error("表已变更，请刷新");
+      await run(statement(change), [], "schema");
+      if (change.action === "create") tables.push(change.table);
+      if (change.action === "drop")
+        tables.splice(tables.indexOf(change.table), 1);
+      if (change.action === "rename")
+        tables[tables.indexOf(change.table)] = change.name;
+    },
     async columns(t) {
       return (await run(`PRAGMA table_info(${quote(t)})`)).map((r) => ({
         name: r.name,
