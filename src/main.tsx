@@ -165,7 +165,7 @@ function App() {
     setSide(false);
     setError("");
     setTabs((prev) => {
-      if (prev.includes(key(s.id, t))) return prev;
+      if (!t || prev.includes(key(s.id, t))) return prev;
       const items = [...prev, key(s.id, t)].slice(-12);
       prefs.put({ id: "tabs", items }).catch(() => toast("无法保存标签页"));
       return items;
@@ -191,11 +191,12 @@ function App() {
     setError("");
     try {
       const a = await connect(s, file, create);
-      if (!a.tables.length) {
+      if (!a.tables.length && s.kind !== "Turso") {
         a.close();
         throw Error("未找到可用数据表");
       }
-      if (s.kind !== "SQLite") await a.columns(a.tables[0]);
+      const next = t && a.tables.includes(t) ? t : (a.tables[0] ?? "");
+      if (next && s.kind !== "SQLite") await a.columns(next);
       if (fresh) {
         await sources.put(s);
         setList(await sources.toArray());
@@ -204,7 +205,7 @@ function App() {
       active.current = a;
       setCurrent(s);
       setDb(a);
-      choose(s, t && a.tables.includes(t) ? t : a.tables[0]);
+      choose(s, next);
       setRefresh((r) => r + 1);
       setModal("");
     } catch (e) {
@@ -463,7 +464,7 @@ function App() {
           >
             {current?.name || "FreeDB"}
           </button>
-          {current && (
+          {current && table && (
             <>
               <ChevronRight />
               <strong>{table}</strong>
@@ -534,7 +535,15 @@ function App() {
           </div>
         )}
         {error && !modal && <div className="error">{error}</div>}
-        {current && db ? (
+        {current && db && !db.tables.length ? (
+          <div className="empty">
+            <h2>已连接，暂无可显示的普通表</h2>
+            <p>请核对数据库地址，或在 Turso 控制台创建普通表后刷新。视图和虚拟表不在列表中。</p>
+            <button className="outline" disabled={busy} onClick={() => open(current)}>
+              <RefreshCw className={busy ? "spin" : ""} />刷新表列表
+            </button>
+          </div>
+        ) : current && db ? (
           <Grid
             key={JSON.stringify([current.id, table, refresh])}
             {...{ table, db, saving, setSaving, toggleStar, toast }}

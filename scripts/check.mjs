@@ -116,6 +116,7 @@ try {
   await page.locator("[name=pass]").fill("local-test-only");
   await btn("连接并打开").click();
   await page.getByText("模拟云端记录").waitFor();
+  let emptyTurso = true;
   await page.route("https://mock.turso.io/**", (route) => {
     const requests = route.request().postDataJSON()?.requests || [];
     const results = requests.map(({ type, stmt }) => {
@@ -139,6 +140,7 @@ try {
         affected_row_count: 0,
         last_insert_rowid: null,
       };
+      if (emptyTurso && sql.includes("sqlite_schema")) result.rows = [];
       return { type: "ok", response: { type: "execute", result } };
     });
     return route.fulfill({
@@ -151,6 +153,9 @@ try {
   await page.locator("[name=url]").fill("libsql://mock.turso.io");
   await page.locator("[name=token]").fill("fake-db-token");
   await btn("连接并打开").click();
+  await page.getByText("已连接，暂无可显示的普通表").waitFor();
+  emptyTurso = false;
+  await btn("刷新表列表").click();
   await page
     .getByText("Turso 模拟记录")
     .waitFor()
