@@ -8,13 +8,10 @@ import {
   type FormEvent,
 } from "react";
 import {
-  Table2,
   Star,
   Eye,
   Pencil,
   Plus,
-  ChartNoAxesCombined,
-  PanelsTopLeft,
   Search,
   ListFilter,
   ArrowUpDown,
@@ -27,9 +24,8 @@ import {
   Trash2,
   Check,
   SquareFunction,
-  Kanban,
+  Sigma,
   Settings2,
-  Ellipsis,
   X,
 } from "lucide-react";
 import { Dialog, download } from "./main";
@@ -47,10 +43,12 @@ import {
 } from "./Choices";
 import { Cards, CardSettings } from "./Cards";
 import Sheet from "./Sheet";
+import { ViewBar } from "./ViewBar";
+import { DateControl, DateSettings, defaultValue } from "./Calendar";
+const pendingRows = new WeakMap<Adapter, Map<string, Row>>();
 import { FormulaEditor, ViewTransfer } from "./ViewTools";
 const Dashboard = lazy(() => import("./Chart"));
 const modes = ["表格", "卡片", "看板", "图表"];
-const symbols = [Table2, PanelsTopLeft, Kanban, ChartNoAxesCombined];
 type Props = {
   db: Adapter;
   id: string;
@@ -93,10 +91,37 @@ export default function Grid({
   schema,
 }: Props) {
   const k = key(id, table);
+  const drafts = useMemo(() => {
+    if (!pendingRows.has(db)) pendingRows.set(db, new Map());
+    return pendingRows.get(db)!;
+  }, [db]);
+  const [newRow, setNewRow] = useState<Row>(drafts.get(table) || {});
+  function changeDraft(values: Row) {
+    if (Object.keys(values).length) drafts.set(table, values);
+    else drafts.delete(table);
+    setNewRow(values);
+  }
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (drafts.size) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [drafts]);
+  useEffect(
+    () => () => {
+      if (drafts.has(table))
+        toast("新增草稿暂存在当前连接，返回原表可继续编辑");
+    },
+    [table],
+  );
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   const [newMode, setNewMode] = useState(modes[0]);
   const [physicalCols, setCols] = useState<Col[]>([]),
-    [totals, setTotals] = useState<Row>({}),
+    [totals, setTotals] = useState<Row>(),
     [views, setViews] = useState<View[]>([]),
     [index, setIndex] = useState(0),
     [rows, setRows] = useState<Row[]>([]),
@@ -183,7 +208,7 @@ export default function Grid({
         for (const view of initial) {
           if (!view.hidden && c.length > 1)
             view.hidden = c
-              .filter((x) => x.pk && x.name === "_id")
+              .filter((x) => x.pk && !x.required && x.name === "_id")
               .map((x) => x.name);
           if (c.every((x) => view.hidden?.includes(x.name))) view.hidden = [];
           view.sorts = (
@@ -244,6 +269,8 @@ export default function Grid({
   }
   function choose(items: View[], i: number) {
     if (saving) return;
+    if (drafts.has(table) && items[i]?.name !== v.name)
+      toast("新增草稿已保留，切回表格编辑模式可继续填写");
     setQ("");
     setSearch("");
     setPage(0);
@@ -274,7 +301,6 @@ export default function Grid({
       .then(([r]) => {
         if (!live) return;
         setRows(r.rows);
-        setTotals(r.totals);
         setCount(r.count);
         setLoading(false);
         if (page && page * size >= r.count)
@@ -289,7 +315,6 @@ export default function Grid({
         if (live) {
           setError(msg(e));
           setRows([]);
-          setTotals({});
           setCount(0);
           setLoading(false);
         }
@@ -297,17 +322,43 @@ export default function Grid({
     return () => {
       live = false;
     };
+  }, [cols, index, page, size, search, v.rules, v.sorts, v.range, revision]);
+  useEffect(() => {
+    setTotals(undefined);
+    if (!cols.length || loading || error || mode !== "表格" || !v.showTotals)
+      return;
+    let live = true;
+    const subset =
+      v.totalScope === "当前页"
+        ? rows
+        : v.totalScope === "勾选记录"
+          ? rows.filter((_, i) => selected.includes(i))
+          : undefined;
+    db.totals(table, cols, v, search, subset)
+      .then((data) => {
+        if (live) setTotals(data);
+      })
+      .catch((e) => {
+        if (live) {
+          setTotals({});
+          toast(msg(e));
+        }
+      });
+    return () => {
+      live = false;
+    };
   }, [
     cols,
-    index,
-    page,
-    size,
-    search,
-    v.rules,
-    v.sorts,
-    v.range,
+    loading,
+    error,
+    rows,
+    v.showTotals,
     v.totals,
-    revision,
+    v.totalScope,
+    v.hidden,
+    mode,
+    search,
+    v.totalScope === "勾选记录" ? selected : null,
   ]);
   function open(m: string, c?: Col, r?: Row) {
     if (saving) return;
@@ -386,9 +437,15 @@ export default function Grid({
     try {
       for (const [i, c] of cols.entries()) {
         const s = f.get(String(i));
+        if (!row && c.required && !s) throw Error(`请填写「${c.name}」`);
         if (typeof s !== "string" || (row ? s === text(row[c.name]) : !s))
           continue;
-        entries.push([c.name, convert(s, c, type(c))]);
+        entries.push([
+          c.name,
+          !s && type(c) === "日期" && !c.notNull
+            ? null
+            : convert(s, c, type(c)),
+        ]);
       }
       if (!entries.length) throw Error("请填写或修改记录");
       save([{ before: row || null, changes: Object.fromEntries(entries) }]);
@@ -442,6 +499,7 @@ export default function Grid({
     if (modal === "新建视图") {
       const base = {
         computed: v.computed,
+        dates: v.dates,
         formats: v.formats,
         options: v.options,
         colors: v.colors,
@@ -475,7 +533,16 @@ export default function Grid({
       setSaveError("选项名不能为空或重复");
       return;
     }
+    const dates = { ...v.dates };
+    if (choice === "日期")
+      dates[name] = {
+        format: String(f.get("dateFormat")),
+        initial: String(f.get("dateInitial")),
+        fixed: String(f.get("fixed") || ""),
+      };
+    else delete dates[name];
     const patch = {
+      dates,
       colors: {
         ...v.colors,
         [name]: JSON.parse(String(f.get("colors") || "{}")),
@@ -549,56 +616,17 @@ export default function Grid({
           <span>新增记录</span>
         </button>
       </div>
+      <ViewBar
+        {...{ views, index }}
+        select={(i) => choose(views, i)}
+        change={persist}
+        manage={(i) => {
+          setTarget(i);
+          open("管理视图");
+        }}
+        add={() => open("新建视图")}
+      />
       <div className="toolbar">
-        <nav>
-          {views.map((x, i) => {
-            const Icon = symbols[modes.indexOf(x.mode || "表格")] || Table2;
-            return (
-              <button
-                key={x.name}
-                draggable
-                onDragStart={() => (drag.current = String(i))}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => {
-                  if (!drag.current) return;
-                  const items = [...views];
-                  items.splice(i, 0, ...items.splice(+drag.current, 1));
-                  choose(items, items.indexOf(v));
-                  drag.current = "";
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setTarget(i);
-                  open("管理视图");
-                }}
-                aria-label={x.name}
-                className={index === i ? "chosen" : ""}
-                onClick={() => choose(views, i)}
-              >
-                <Icon />
-                {x.name}
-              </button>
-            );
-          })}
-        </nav>
-        <button
-          className="tool"
-          aria-label="新建视图"
-          onClick={() => open("新建视图")}
-        >
-          <Plus />
-        </button>
-        <button
-          className="tool"
-          aria-label="管理视图"
-          onClick={() => {
-            setTarget(index);
-            open("管理视图");
-          }}
-        >
-          <Ellipsis />
-        </button>
-        <div className="spacer" />
         <label className="search">
           <Search />
           <input
@@ -608,6 +636,7 @@ export default function Grid({
             onChange={(e) => setQ(e.target.value)}
           />
         </label>
+        <div className="spacer" />
         {cards && (
           <button
             className="tool"
@@ -618,20 +647,27 @@ export default function Grid({
             <span>卡片设置</span>
           </button>
         )}
-        {["筛选", "排序", "字段"].map((x, i) =>
-          mode === "图表" && i === 1 ? null : (
+        {["筛选", "排序", "汇总", "字段"].map((x, i) =>
+          (mode === "图表" && i === 1) ||
+          (i === 2 && mode !== "表格") ? null : (
             <button
               key={x}
               className={
                 "tool " +
-                ((i === 0 && filter) || (i === 1 && v.sorts?.length)
+                ((i === 0 && filter) ||
+                (i === 1 && v.sorts?.length) ||
+                (i === 2 && v.showTotals)
                   ? "teal"
                   : "")
               }
               aria-label={x}
-              onClick={() => open(x)}
+              aria-pressed={i === 2 ? !!v.showTotals : undefined}
+              title={x}
+              onClick={() =>
+                i === 2 ? update({ showTotals: !v.showTotals }) : open(x)
+              }
             >
-              {[ListFilter, ArrowUpDown, Columns3].map((Icon, j) =>
+              {[ListFilter, ArrowUpDown, Sigma, Columns3].map((Icon, j) =>
                 i === j ? <Icon key={j} /> : null,
               )}
               <span>{x}</span>
@@ -705,6 +741,9 @@ export default function Grid({
       >
         {mode === "表格" && cols.length > 0 && (
           <Sheet
+            newRow={newRow}
+            changeDraft={changeDraft}
+            all={cols}
             totals={totals}
             key={index + ":" + search}
             {...{
@@ -782,7 +821,9 @@ export default function Grid({
             : loading
               ? "加载中…"
               : edit
-                ? "双击编辑 · 自动保存"
+                ? drafts.has(table)
+                  ? "新增草稿 · Ctrl+Enter 提交"
+                  : "已有行自动保存 · 新行确认提交"
                 : "只读预览"}
         </span>
         <div className="spacer" />
@@ -871,6 +912,37 @@ export default function Grid({
               ) : (
                 <>
                   <button className="primary">重命名</button>
+                  <div className="moveViews">
+                    {["移到最前", "向左移动", "向右移动", "移到最后"].map(
+                      (title, i) => {
+                        const dest = [
+                          0,
+                          target - 1,
+                          target + 1,
+                          views.length - 1,
+                        ][i];
+                        return (
+                          <button
+                            type="button"
+                            key={title}
+                            disabled={
+                              dest === target ||
+                              dest < 0 ||
+                              dest >= views.length
+                            }
+                            onClick={() => {
+                              const items = [...views];
+                              items.splice(dest, 0, ...items.splice(target, 1));
+                              persist(items, items.indexOf(v));
+                              close();
+                            }}
+                          >
+                            {title}
+                          </button>
+                        );
+                      },
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
@@ -1037,6 +1109,9 @@ export default function Grid({
                   onChange={setChoice}
                 />
               </label>
+              {choice === "日期" && (
+                <DateSettings config={col ? v.dates?.[col.name] : undefined} />
+              )}
               {choice === "单选" && (
                 <OptionEditor
                   items={col ? list(col) : []}
@@ -1143,9 +1218,10 @@ export default function Grid({
           {(row || modal === "新增记录") && (
             <form onSubmit={record}>
               {cols.map((c, i) => {
-                if (c.virtual || (c.pk && c.name === "_id")) return null;
+                if (c.virtual || (c.pk && c.name === "_id" && !c.required))
+                  return null;
                 const t = type(c),
-                  s = text(row?.[c.name]),
+                  s = text(row ? row[c.name] : defaultValue(v, c)),
                   props = {
                     name: String(i),
                     defaultValue: s,
@@ -1156,13 +1232,16 @@ export default function Grid({
                 return (
                   <label key={c.name}>
                     {c.name}
+                    {c.required ? " *" : ""}
                     {c.pk ? " · 主键" : ""}
                     {t === "单选" ? (
                       <RecordChoice field={c.name} {...props} />
                     ) : t === "长文本" ? (
                       <textarea {...props} />
+                    ) : t === "日期" ? (
+                      <DateControl {...props} required={c.notNull} />
                     ) : (
-                      <input {...props} type={t === "日期" ? "date" : "text"} />
+                      <input {...props} type="text" />
                     )}
                   </label>
                 );

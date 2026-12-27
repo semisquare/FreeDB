@@ -439,6 +439,8 @@ function App() {
           view.formats = { ...view.formats, [n]: patch.formats![n] };
           view.options = { ...view.options, [n]: patch.options![n] };
           view.colors = { ...view.colors, [n]: patch.colors?.[n] || {} };
+          if (patch.dates?.[n])
+            view.dates = { ...view.dates, [n]: patch.dates[n] };
           await prefs.put(entry).catch(() => toast("显示格式保存失败"));
         }
       }

@@ -18,6 +18,13 @@ The production app checks for updates on launch, reconnect and return to the for
 
 ## Data and permissions
 
+### v0.3.1 · Sheets
+
+- New rows stay in memory until submitted with Ctrl+Enter or the check mark. Enter and Tab stage the current cell. Submit before reloading or changing connections. Existing cells still save on blur. Multi-row paste still writes a batch.
+- Date cells and forms share a calendar, shortcuts and per-view date defaults and display formats. Drag view tabs to reorder (long press on touch); resize the right edge or double-click it to reset. Use the wheel, arrows or list to reach hidden views.
+- Toggle summaries between Sort and Fields. Click a cell below the header to set its operation or ∑ to switch between all matches, the whole table, the current page and checked rows. Hiding the row preserves settings and stops summary queries.
+- Run `node scripts/drafts.mjs` against the preview server to check inserts, date handling and view tabs.
+
 ### v0.3.0 · Analytics
 
 - Add read-only computed columns under Fields → Formula fields. Reference physical columns with `{name}`; use double quotes for text. Arithmetic, comparisons, `IF`, `ABS`, `ROUND`, `COALESCE`, `YEAR`, `MONTH`, and `DAY` run in the database. Division by zero returns NULL. Sort, filter, chart or summarize these columns across pages. New views inherit a copy of the formulas. Legacy local arithmetic columns remain available.

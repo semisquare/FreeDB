@@ -147,6 +147,26 @@ export const aggregates = [
 ];
 export function statistic(op: string, field: string) {
   const m = quote(field);
+  switch (op) {
+    case "空值计数":
+      return `count(*)-count(nullif(${m},''))`;
+    case "填写率":
+      return `1.0*count(nullif(${m},''))/nullif(count(*),0)`;
+    case "已勾选":
+      return `count(case when ${m}=1 then 1 end)`;
+    case "未勾选":
+      return `count(*)-count(case when ${m}=1 then 1 end)`;
+    case "勾选比例":
+      return `avg(case when ${m}=1 then 1.0 else 0 end)`;
+    case "最早日期":
+      return `min(date(${m}))`;
+    case "最晚日期":
+      return `max(date(${m}))`;
+    case "日期跨度":
+      return `max(julianday(date(${m})))-min(julianday(date(${m})))`;
+    case "中位数":
+      return `(SELECT avg(val) FROM (SELECT ${m} AS val,row_number() OVER (ORDER BY ${m}) AS pos,count(*) OVER () AS cnt FROM __matched WHERE ${m} IS NOT NULL AND ${m}<>'' ) WHERE pos BETWEEN (cnt+1)/2 AND (cnt+2)/2)`;
+  }
   const sql = [
     `count(*)`,
     `count(distinct ${m})`,

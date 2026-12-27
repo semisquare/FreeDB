@@ -35,7 +35,7 @@ try {
   await cell(0, 0).dblclick();
   const editor = page.locator("td input:not([type=checkbox])");
   await editor.fill("A001");
-  await editor.press("Enter");
+  await editor.press("Control+Enter");
   await value(0, 0, "A001");
   page.once("dialog", (d) => d.accept());
   await cell(0, 1).click();

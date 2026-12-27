@@ -20,8 +20,24 @@ try {
   await page.locator("dialog textarea").fill("ROUND({数值} / 100, 1)");
   await btn("应用").click();
   await page.locator("th").getByText("结果").waitFor();
+  assert.equal(await page.locator(".totalsRow").count(), 0);
+  await btn("汇总").click();
   await pick(page, "结果汇总", "求和");
-  await page.locator("tfoot strong").getByText("253").waitFor();
+  const total = async (s) =>
+    page.locator(".totalsRow strong").getByText(s, { exact: true }).waitFor();
+  await total("253");
+  await pick(page, "统计范围", "当前页");
+  await total("190");
+  await pick(page, "统计范围", "勾选记录 (0)");
+  await page.locator("tbody tr").nth(3).hover();
+  await page.getByLabel("选择第 4 行").check();
+  await total("3");
+  await pick(page, "统计范围", "全部匹配记录");
+  await total("253");
+  await pick(page, "结果汇总", "中位数");
+  await total("11");
+  await pick(page, "结果汇总", "求和");
+  await total("253");
   const transfer = async () => {
     await btn("管理视图").click();
     await page
@@ -46,10 +62,10 @@ try {
   await page.getByText("共享视图已更新").waitFor();
   await btn("关闭").click();
   await pick(page, "结果汇总", "平均值");
-  await page.locator("tfoot strong").getByText("11", { exact: true }).waitFor();
+  await total("11");
   await transfer();
   await btn("从数据库载入").click();
-  await page.locator("tfoot strong").getByText("253").waitFor();
+  await total("253");
   const v = config.views.find((v) => v.mode === "图表");
   const panel = {
     id: "test",
@@ -70,13 +86,11 @@ try {
   ];
   config.views = [v];
   await transfer();
-  await page
-    .locator("dialog input[type=file]")
-    .setInputFiles({
-      name: "config.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(config)),
-    });
+  await page.locator("dialog input[type=file]").setInputFiles({
+    name: "config.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(config)),
+  });
   await page.locator(".indicator h1").getByText("1,100").waitFor();
   assert.equal(await page.locator("progress").getAttribute("value"), "1100");
   assert.equal(

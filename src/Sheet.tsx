@@ -12,6 +12,8 @@ import {
   ChevronDown,
   ChevronRight,
   Plus,
+  Check,
+  X,
   SquareFunction,
   Move,
   Undo2,
@@ -32,9 +34,13 @@ import type { Col, Row, Mutation } from "./data";
 import type { View } from "./store";
 import { useMenuPosition } from "./menu";
 import { Picker } from "./Choices";
-import { aggregates } from "./query";
+import { Totals } from "./Totals";
+import { Calendar, dateLabel, defaultValue } from "./Calendar";
 type Props = {
-  totals: Row;
+  newRow: Row;
+  changeDraft: (values: Row) => void;
+  all: Col[];
+  totals?: Row;
   bar: HTMLDivElement | null;
   rows: Row[];
   cols: Col[];
@@ -58,6 +64,9 @@ type Write = Point & { s: string | null };
 const point = (p: Point): Range => ({ a: p, b: p });
 const key = ({ x, y }: Point) => `${x}:${y}`;
 export default function Sheet({
+  newRow,
+  changeDraft,
+  all,
   totals,
   bar,
   rows,
@@ -96,7 +105,54 @@ export default function Sheet({
     blank = edit && last,
     limit = total + (blank ? 1 : 0);
   const width = (c: Col) => v.width?.[c.name] || 156;
-  const value = ({ x, y }: Point) => rows[y]?.[cols[x]?.name];
+  const staged = useRef(newRow);
+  staged.current = newRow;
+  const hasDraft = !!Object.keys(newRow).length;
+  const value = ({ x, y }: Point) => {
+    const c = cols[x];
+    if (!c || y !== total || !blank) return rows[y]?.[c?.name];
+    return Object.hasOwn(newRow, c.name) ? newRow[c.name] : defaultValue(v, c);
+  };
+  function stage(p: Point, s: string) {
+    const c = cols[p.x];
+    if (!c || c.virtual) return;
+    staged.current = { ...staged.current, [c.name]: s };
+    changeDraft(staged.current);
+  }
+  async function submitDraft() {
+    if (!blank || busy || pending.current) return;
+    const values = staged.current;
+    const changes: Row = Object.create(null);
+    try {
+      for (const c of all) {
+        if (c.virtual) continue;
+        const explicit = Object.hasOwn(values, c.name);
+        const s = explicit
+          ? values[c.name]
+          : v.dates?.[c.name] && type(c) === "日期"
+            ? defaultValue(v, c)
+            : undefined;
+        if (c.required && !String(s ?? "").trim())
+          throw Error(
+            `请填写「${c.name}」${cols.includes(c) ? "" : "（请在字段中取消隐藏）"}`,
+          );
+        if (s == null || (s === "" && c.initial != null)) continue;
+        if (explicit || s !== "")
+          changes[c.name] = s === "" ? null : convert(s, c, type(c));
+      }
+      if (!Object.keys(changes).length) throw Error("请填写新增记录");
+      pending.current = true;
+      if (await save([{ before: null, changes }])) {
+        changeDraft({});
+        setInput(undefined);
+        select(undefined);
+      }
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      pending.current = false;
+    }
+  }
   const lock = (p: Point) =>
     !cols[p.x] ||
     !!cols[p.x].virtual ||
@@ -176,6 +232,27 @@ export default function Sheet({
         updates.get(y)!.changes![c.name] = next;
       }
       if (!updates.size) return true;
+      if (updates.has(total) && updates.size === 1) {
+        const values = { ...newRow, ...updates.get(total)!.changes };
+        changeDraft(values);
+        return true;
+      }
+      if (updates.has(total) && hasDraft)
+        throw Error("请先提交或取消新增草稿，再批量追加");
+      for (const item of updates.values()) {
+        if (!item.before && item.changes)
+          for (const c of all) {
+            if (
+              !c.virtual &&
+              type(c) === "日期" &&
+              v.dates?.[c.name] &&
+              !Object.hasOwn(item.changes, c.name)
+            ) {
+              const d = defaultValue(v, c);
+              if (d) item.changes[c.name] = d;
+            }
+          }
+      }
       const adds = [...updates.values()].filter((m) => !m.before).length;
       if (
         (unique.size > 100 ||
@@ -216,6 +293,13 @@ export default function Sheet({
   async function commit(p: Point, s: string, dx = 0, dy = 0) {
     if (cancel.current) return;
     cancel.current = true;
+    if (p.y === total && blank) {
+      stage(p, s);
+      setInput(undefined);
+      if (dx || dy)
+        requestAnimationFrame(() => focus({ x: p.x + (dx || dy), y: p.y }));
+      return;
+    }
     const ok = s === text(value(p)) || (await write([{ ...p, s }]));
     if (ok) {
       setInput(undefined);
@@ -414,6 +498,17 @@ export default function Sheet({
       "清空",
     );
   function keyboard(e: KeyboardEvent) {
+    if (
+      e.key === "Enter" &&
+      (e.ctrlKey || e.metaKey) &&
+      blank &&
+      !input &&
+      hasDraft
+    ) {
+      e.preventDefault();
+      void submitDraft();
+      return;
+    }
     if (input || !range || e.nativeEvent.isComposing) return;
     const ctrl = e.ctrlKey || e.metaKey,
       k = e.key.toLowerCase(),
@@ -500,8 +595,8 @@ export default function Sheet({
   return (
     <>
       <table
-        className="sheet"
-        data-editing={input ? "true" : undefined}
+        className={v.showTotals ? "sheet withTotals" : "sheet"}
+        data-editing={input || hasDraft ? "true" : undefined}
         ref={root}
         onKeyDown={keyboard}
         onCopy={(e) => {
@@ -655,6 +750,12 @@ export default function Sheet({
               </button>
             </th>
           </tr>
+          {v.showTotals && (
+            <Totals
+              {...{ cols, v, totals, type, update, toast }}
+              selected={selected.length}
+            />
+          )}
         </thead>
         <tbody>
           {Array.from({ length: limit }, (_, y) => {
@@ -682,6 +783,29 @@ export default function Sheet({
                         }
                       />
                     </label>
+                  ) : hasDraft || input?.y === total ? (
+                    <div className="rowActions">
+                      <button
+                        disabled={busy}
+                        aria-label="提交新增行"
+                        title="提交新增行 (Ctrl+Enter)"
+                        onClick={() => submitDraft()}
+                      >
+                        <Check />
+                      </button>
+                      <button
+                        disabled={busy}
+                        aria-label="取消新增行"
+                        title="取消新增行"
+                        onClick={() => {
+                          cancel.current = true;
+                          setInput(undefined);
+                          changeDraft({});
+                        }}
+                      >
+                        <X />
+                      </button>
+                    </div>
                   ) : (
                     <Plus />
                   )}
@@ -721,6 +845,21 @@ export default function Sheet({
                       }}
                       onClick={(e) => {
                         if (
+                          t === "日期" &&
+                          !active &&
+                          edit &&
+                          !lock(p) &&
+                          !e.shiftKey &&
+                          !e.ctrlKey &&
+                          !e.metaKey &&
+                          (!rect ||
+                            (rect.left === rect.right &&
+                              rect.top === rect.bottom))
+                        ) {
+                          start(p);
+                          return;
+                        }
+                        if (
                           ((e.nativeEvent as globalThis.PointerEvent)
                             .pointerType === "touch" ||
                             matchMedia("(pointer: coarse)").matches) &&
@@ -741,7 +880,14 @@ export default function Sheet({
                       }}
                     >
                       {active ? (
-                        t === "单选" ? (
+                        t === "日期" ? (
+                          <Calendar
+                            value={draft}
+                            required={c.notNull}
+                            cancel={() => setInput(undefined)}
+                            onChange={(s) => commit(p, s)}
+                          />
+                        ) : t === "单选" ? (
                           <Picker
                             inline
                             field={n}
@@ -752,7 +898,7 @@ export default function Sheet({
                           />
                         ) : (
                           <input
-                            type={t === "日期" ? "date" : "text"}
+                            type="text"
                             autoFocus
                             value={draft}
                             onFocus={(e) => {
@@ -769,6 +915,17 @@ export default function Sheet({
                               }
                               if (["Enter", "Tab"].includes(e.key)) {
                                 e.preventDefault();
+                                if (
+                                  !r &&
+                                  (e.ctrlKey || e.metaKey) &&
+                                  e.key === "Enter"
+                                ) {
+                                  cancel.current = true;
+                                  stage(p, draft);
+                                  setInput(undefined);
+                                  void submitDraft();
+                                  return;
+                                }
                                 const d = e.shiftKey ? -1 : 1;
                                 commit(
                                   p,
@@ -781,7 +938,27 @@ export default function Sheet({
                           />
                         )
                       ) : r ? (
-                        <Cell value={r[n]} name={n} type={t} />
+                        <Cell
+                          value={
+                            t === "日期" && s
+                              ? dateLabel(s, v.dates?.[n]?.format)
+                              : r[n]
+                          }
+                          name={n}
+                          type={t}
+                        />
+                      ) : s ? (
+                        <Cell
+                          value={
+                            t === "日期"
+                              ? dateLabel(s, v.dates?.[n]?.format)
+                              : s
+                          }
+                          name={n}
+                          type={t}
+                        />
+                      ) : c.required ? (
+                        <small className="missing">* 必填</small>
                       ) : x === 0 ? (
                         <small>输入新记录…</small>
                       ) : null}
@@ -835,40 +1012,33 @@ export default function Sheet({
             );
           })}
         </tbody>
-        <tfoot>
-          <tr>
-            <td title="全部匹配记录">Σ</td>
-            {cols.map(({ name }) => (
-              <td key={name}>
-                <Picker
-                  label={`${name}汇总`}
-                  items={["", ...aggregates]}
-                  format={(s) => s || "汇总"}
-                  value={v.totals?.[name] || ""}
-                  onChange={(op) =>
-                    update({ totals: { ...v.totals, [name]: op } })
-                  }
-                />
-                {v.totals?.[name] && (
-                  <strong title={String(totals[name] ?? "")}>
-                    {busy
-                      ? "…"
-                      : (totals[name]?.toLocaleString("zh-CN", {
-                          maximumFractionDigits: 6,
-                        }) ?? "—")}
-                  </strong>
-                )}
-              </td>
-            ))}
-            <td colSpan={v.formula ? 2 : 1} />
-          </tr>
-        </tfoot>
       </table>
       {bar &&
         createPortal(
           <>
             {edit && (
               <div className="sheetbar">
+                {blank && (hasDraft || input?.y === total) && (
+                  <>
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => submitDraft()}
+                    >
+                      提交草稿
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        cancel.current = true;
+                        setInput(undefined);
+                        changeDraft({});
+                      }}
+                    >
+                      取消草稿
+                    </button>
+                  </>
+                )}
                 <button
                   aria-label="撤销"
                   disabled={busy || !back}

@@ -108,7 +108,7 @@ try {
   await installed();
   await button("刷新更新").click();
   assert.equal(await editor.inputValue(), "keep-this");
-  await editor.press("Enter");
+  await editor.press("Control+Enter");
   await page.getByText("keep-this").waitFor();
   await button("稍后").click();
   await button("设置").click();

@@ -1,11 +1,99 @@
-.toolbar nav {
+.viewBar,
+.viewBar nav,
+.viewList,
+.moveViews {
+  display: flex;
+  align-items: center;
   min-width: 0;
-  overflow: auto;
-  max-width: 48%;
-  gap: 10px;
-  scrollbar-width: none;
 }
-.toolbar nav button,
+.viewBar {
+  height: 42px;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  padding: 0 var(--edge);
+  gap: 2px;
+}
+.viewBar nav {
+  overflow-x: auto;
+  flex: 1;
+  gap: 2px;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.viewBar nav button {
+  width: auto;
+  flex: none;
+  max-width: 360px;
+  padding: 0 14px 0 10px;
+  touch-action: pan-y;
+  user-select: none;
+  cursor: grab;
+}
+.viewBar nav button span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.viewBar nav button svg {
+  flex: none;
+}
+.viewBar .chosen:after {
+  bottom: 0;
+}
+.viewBar .insertLeft {
+  border-left: 2px solid var(--teal);
+}
+.viewBar .insertRight {
+  border-right: 2px solid var(--teal);
+}
+.viewSize {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.viewSize:after {
+  content: "";
+  position: absolute;
+  top: 30%;
+  bottom: 30%;
+  right: 3px;
+  border-right: 1px solid var(--line);
+}
+.viewSize:hover:after {
+  border-color: var(--teal);
+}
+.viewBar > button,
+.viewList {
+  width: 30px;
+  height: 32px;
+  flex: none;
+  justify-content: center;
+  padding: 3px;
+  color: var(--muted);
+}
+.viewList {
+  position: relative;
+}
+.viewList:hover {
+  background: var(--soft);
+  border-radius: 6px;
+}
+.moveViews {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.moveViews button {
+  font-size: 12px;
+}
+.toolbar .tool[aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--teal);
+}
 .toolbar .tool {
   flex: none;
   width: auto;
@@ -13,9 +101,6 @@
 .toolbar .search {
   flex-shrink: 1;
   min-width: 72px;
-}
-.toolbar .chosen:after {
-  bottom: 0;
 }
 .toolbar .tool {
   padding-inline: 7px;
@@ -378,29 +463,167 @@ details > summary {
   position: sticky;
   top: 0;
 }
-tfoot td {
-  position: sticky;
-  bottom: 0;
-  background: var(--bg);
-  z-index: 3;
+.sheet .totalsRow th {
+  top: 42px;
+  height: 48px;
+  padding: 0 10px;
   font-size: 12px;
-  border-top: 1px solid var(--line);
-  padding: 2px 6px;
-}
-tfoot .pickTrigger {
-  font-size: 12px;
-  width: auto;
-  max-width: 100%;
-  padding: 3px;
-  border: 0;
   color: var(--muted);
+  font-weight: 400;
+  text-align: left;
+  background: var(--soft);
 }
-tfoot strong {
+.sheet .totalsRow th:first-child {
+  text-align: center;
+  font-weight: 600;
+  color: var(--teal);
+  font-size: 17px;
+}
+.sheet .totalsRow th:hover,
+.sheet .totalsRow th:focus-within,
+.viewList:focus-within {
+  background: var(--mint);
+}
+.totalsRow th > span {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0 4px;
+  pointer-events: none;
+}
+.totalsRow
+  th:not(:first-child):not(.configured):not(:hover):not(:focus-within)
+  > span {
+  opacity: 0;
+}
+.totalsRow strong {
+  display: block;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg);
   font-variant-numeric: tabular-nums;
+}
+.sheet .totalsRow .pickTrigger,
+.viewList .pickTrigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.sheet .totalsRow .copyTotal {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  opacity: 0;
+}
+.sheet .totalsRow th:hover .copyTotal,
+.sheet .totalsRow th:focus-within .copyTotal {
+  opacity: 1;
+}
+.sheet td[data-pos] {
+  scroll-margin-top: 44px;
+}
+.sheet.withTotals td[data-pos] {
+  scroll-margin-top: 94px;
+}
+.sheet .missing {
+  color: var(--teal);
+  font-size: 12px;
+}
+.rowActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rowActions button {
+  padding: 4px;
+  color: var(--muted);
+}
+.rowActions button:first-child {
+  color: var(--teal);
+}
+.rowActions svg {
+  width: 16px;
+}
+.calendar {
+  position: fixed;
+  z-index: 1000;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
+  box-shadow: 0 8px 28px #15243520;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: auto;
+  padding: 10px;
+}
+.dateAnchor {
+  display: inline-block;
+  width: 100%;
+  cursor: pointer;
+}
+.dateHead,
+.dateGrid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  margin-bottom: 3px;
+}
+.dateHead input {
+  width: 0;
+  flex: 1;
+  min-width: 0;
+}
+.calendar button {
+  font-size: 13px;
+  justify-content: center;
+  min-width: 0;
+  padding: 5px 6px;
+  min-height: 29px;
+}
+.dateGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  text-align: center;
+}
+.dateGrid.days {
+  grid-template-columns: repeat(7, 1fr);
+}
+.days :is(:nth-child(7n), :nth-child(7n-1)) {
+  color: var(--teal);
+}
+.days .other {
+  opacity: 0.42;
+}
+.days .today {
+  outline: 1px solid var(--teal);
+  outline-offset: -1px;
+}
+.days button[aria-pressed="true"] {
+  background: var(--teal);
+  color: var(--bg);
+}
+@media (max-width: 600px), (pointer: coarse) {
+  .calendar {
+    top: auto !important;
+    bottom: 8px;
+    left: 50% !important;
+    transform: translateX(-50%);
+    width: min(96vw, 420px) !important;
+    max-height: 85dvh !important;
+  }
+  .calendar button {
+    min-height: 36px;
+  }
+  .viewBar {
+    padding-inline: 4px;
+  }
 }
 .tiles .wide {
   grid-column: 1/-1;
@@ -452,12 +675,9 @@ tfoot strong {
   z-index: 20;
   box-shadow: 0 0 0 28px #12213277;
 }
-@media (max-width: 1150px) {
+@media (max-width: 860px) {
   .toolbar .tool span {
     display: none;
-  }
-  .toolbar nav {
-    max-width: 43%;
   }
 }
 @media (max-width: 860px) {
@@ -470,14 +690,9 @@ tfoot strong {
   .toolbar {
     flex-wrap: wrap;
     height: auto;
-    min-height: 85px;
+    min-height: 44px;
     padding: 4px var(--edge);
     align-content: center;
-  }
-  .toolbar nav {
-    flex: 1 0 70%;
-    max-width: calc(100% - 76px);
-    height: 39px;
   }
   .toolbar .spacer {
     display: none;
@@ -554,9 +769,8 @@ tfoot strong {
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .toolbar nav {
-    flex: 1 1 40%;
-    min-width: 68px;
+  .sheet .totalsRow th {
+    top: 32px;
   }
   .toolbar .search {
     flex: 1 1 20%;

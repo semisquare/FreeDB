@@ -116,5 +116,5 @@ export function relation(table: string, cols: Col[], v: View) {
     seen.add(name.toLowerCase());
     return `${expression(code, fields)} AS ${quote(name)}`;
   });
-  return `(SELECT src.*,${extra.join(",")} FROM ${quote(table)} AS src)`;
+  return `(SELECT src.*,${extra.join(",")} FROM main.${quote(table)} AS src)`;
 }

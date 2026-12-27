@@ -10,6 +10,9 @@ export type Col = {
   type: string;
   pk: boolean;
   virtual?: boolean;
+  notNull?: boolean;
+  required?: boolean;
+  initial?: string;
 };
 export type Mutation = { before: Row | null; changes: Row | null };
 type Query = { sql: string; args: any[] };
@@ -27,7 +30,14 @@ export type Adapter = {
     v: View,
     page: number,
     search: string,
-  ) => Promise<{ rows: Row[]; count: number; totals: Row }>;
+  ) => Promise<{ rows: Row[]; count: number }>;
+  totals: (
+    t: string,
+    c: Col[],
+    v: View,
+    search: string,
+    subset?: Row[],
+  ) => Promise<Row>;
   summarize: (
     t: string,
     c: Col[],
@@ -213,12 +223,26 @@ export async function connect(
   )
     .map((r) => String(r.name))
     .filter((n) => n !== "_freedb_views_v1");
-  const columns = async (t: string): Promise<Col[]> =>
-    (await run(`PRAGMA table_info(${quote(t)})`)).map((r) => ({
-      name: r.name,
-      type: r.type || "TEXT",
-      pk: !!r.pk,
-    }));
+  const columns = async (t: string): Promise<Col[]> => {
+    const fields = await run(`PRAGMA table_info(${quote(t)})`);
+    const single = fields.filter((r) => r.pk).length === 1;
+    return fields.map((r) => {
+      const auto = single && r.pk && r.type?.toUpperCase() === "INTEGER";
+      const def = String(r.dflt_value ?? "NULL").trim();
+      return {
+        name: r.name,
+        type: r.type || "TEXT",
+        pk: !!r.pk,
+        notNull: !!(r.notnull || r.pk),
+        required: !!(r.notnull || r.pk) && !auto && /^(\(*null\)*)$/i.test(def),
+        initial: /^'(?:[^']|'')*'$/.test(def)
+          ? def.slice(1, -1).replaceAll("''", "'")
+          : /^[+-]?\d+(\.\d+)?$/.test(def)
+            ? def
+            : undefined,
+      };
+    });
+  };
   return {
     tables,
     async publish(table, config) {
@@ -310,25 +334,51 @@ export async function connect(
           if (x.pk && !v.sorts?.some((s) => s.field === x.name))
             terms.push(quote(x.name));
       const order = terms.length ? " ORDER BY " + terms.join(", ") : "";
-      const specs = Object.entries(v.totals || {}).filter(
-        ([n, op]) => op && c.some((x) => x.name === n),
+      const count = Number(
+        (await run("SELECT count(*) AS n" + from, args))[0].n,
       );
-      const [summary] = await run(
-        "SELECT count(*) AS n" +
-          specs.map(([n, op], i) => `,${statistic(op, n)} AS s${i}`).join("") +
-          from,
-        args,
-      );
-      const count = Number(summary.n),
-        totals = Object.fromEntries(
-          specs.map(([n], i) => [n, summary["s" + i]]),
-        );
       const rows = await run(`SELECT *${from}${order} LIMIT ? OFFSET ?`, [
         ...args,
         size,
         page * size,
       ]);
-      return { count, rows, totals };
+      return { count, rows };
+    },
+    async totals(t, c, v, search, subset) {
+      const specs = Object.entries(v.totals || {}).filter(
+        ([n, op]) =>
+          op && c.some((x) => x.name === n) && !v.hidden?.includes(n),
+      );
+      if (!specs.length) return {};
+      const full = v.totalScope === "全表";
+      const { sql, args } = full
+        ? { sql: "", args: [] }
+        : where(c, search, v.rules, rangeRule(v));
+      const base = v.computed?.length ? relation(t, c, v) : `main.${quote(t)}`;
+      let source = `SELECT * FROM ${base}${sql}`;
+      if (subset) {
+        // Use the exact page snapshot, including rows without a primary key.
+        const fields = specs.map(([n]) => n);
+        args.length = 0;
+        source = `SELECT ${fields.map((n) => `NULL AS ${quote(n)}`)} WHERE 0`;
+        if (subset.length) {
+          const values = subset.map((row) =>
+            fields.map((n) =>
+              row[n] instanceof Uint8Array ? "[BLOB]" : row[n],
+            ),
+          );
+          args.push(JSON.stringify(values));
+          source = `SELECT ${fields.map((n, i) => `json_extract(value,'$[${i}]') AS ${quote(n)}`)} FROM json_each(?)`;
+        }
+      }
+      const expressions = specs.map(
+        ([n, op], i) => `${statistic(op, n)} AS s${i}`,
+      );
+      const [summary] = await run(
+        `WITH __matched AS (${source}) SELECT count(*) AS n,${expressions} FROM __matched`,
+        args,
+      );
+      return Object.fromEntries(specs.map(([n], i) => [n, summary["s" + i]]));
     },
     async summarize(t, c, v, search, p, subset, compare) {
       const q = aggregate(t, c, v, search, p, subset, compare);

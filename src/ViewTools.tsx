@@ -149,7 +149,19 @@ export function decode(raw: string, cols: Col[]) {
       v.range?.start,
       v.range?.end,
     ]);
-    numbers([v.height, ...Object.values(v.width || {})]);
+    numbers([v.height, v.tabWidth, ...Object.values(v.width || {})]);
+    if (v.tabWidth != null && (v.tabWidth < 80 || v.tabWidth > 360))
+      throw Error("视图宽度超出范围");
+    if (
+      v.totalScope &&
+      !["全部匹配记录", "全表", "当前页", "勾选记录"].includes(v.totalScope)
+    )
+      throw Error("无效统计范围");
+    for (const d of Object.values(v.dates || {})) {
+      strings([d.format, d.initial, d.fixed]);
+      if (!["无", "今天", "昨天", "明天", "指定日期"].includes(d.initial))
+        throw Error("无效默认日期");
+    }
     if (v.range && !periods.includes(v.range.preset))
       throw Error("无效日期范围");
     if (

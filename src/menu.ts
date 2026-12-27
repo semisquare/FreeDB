@@ -7,6 +7,7 @@ export function useMenuPosition(
   menu: RefObject<HTMLElement>,
   anchor?: Anchor,
   minimum = 180,
+  maximumHeight = 320,
 ) {
   useLayoutEffect(() => {
     const el = menu.current;
@@ -24,7 +25,7 @@ export function useMenuPosition(
       const r = trigger?.getBoundingClientRect();
       const left = r?.left ?? ("x" in anchor ? anchor.x : x);
       const top = r?.top ?? ("y" in anchor ? anchor.y : y);
-      const available = Math.min(320, height);
+      const available = Math.min(maximumHeight, height);
       el.style.width = Math.min(width, Math.max(minimum, r?.width || 0)) + "px";
       let start = top;
       let limit = available;
@@ -63,5 +64,5 @@ export function useMenuPosition(
       vp?.removeEventListener("resize", position);
       vp?.removeEventListener("scroll", position);
     };
-  }, [menu, anchor, minimum]);
+  }, [menu, anchor, minimum, maximumHeight]);
 }

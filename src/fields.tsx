@@ -145,6 +145,10 @@ export function convert(s: string, c: Col, type: string) {
       new Date(s).toISOString().slice(0, 10) !== s)
   )
     throw Error("请输入有效日期 YYYY-MM-DD");
+  if (type === "日期" && !s) {
+    if (c.notNull) throw Error("日期不能为空");
+    return null;
+  }
   if (type === "时间戳" && s && isNaN(Date.parse(s)))
     throw Error("请输入有效时间");
   if (type === "JSON" || /json/i.test(c.type))

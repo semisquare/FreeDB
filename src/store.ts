@@ -8,6 +8,10 @@ export type Source = {
   saved?: { key: CryptoKey; iv: Uint8Array; data: ArrayBuffer };
 };
 export type View = {
+  showTotals?: boolean;
+  totalScope?: string;
+  tabWidth?: number;
+  dates?: Record<string, { format: string; initial: string; fixed?: string }>;
   computed?: { name: string; expression: string }[];
   totals?: Record<string, string>;
   range?: { field: string; preset: string; start?: string; end?: string };
@@ -209,6 +213,7 @@ export async function adjustView(
           "formats",
           "colors",
           "totals",
+          "dates",
         ] as const) {
           const obj = view[prop];
           if (!obj || !Object.hasOwn(obj, column)) continue;
