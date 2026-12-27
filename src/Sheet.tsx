@@ -497,6 +497,7 @@ export default function Sheet({
     <>
       <table
         className="sheet"
+        data-editing={input ? "true" : undefined}
         ref={root}
         onKeyDown={keyboard}
         onCopy={(e) => {

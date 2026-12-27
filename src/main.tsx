@@ -45,6 +45,7 @@ import {
 } from "./store";
 import Grid from "./Grid";
 import { version } from "../package.json";
+import { useUpdates } from "./updates";
 import { field } from "./schema";
 import { available, obsolete } from "./store";
 import Tabs from "./Tabs";
@@ -107,6 +108,7 @@ const bytes = (n: number) =>
       ? (n / 1024).toFixed(1) + " KB"
       : (n / 1048576).toFixed(2) + " MB";
 function App() {
+  const updates = useUpdates();
   const [list, setList] = useState<Source[]>([]),
     [current, setCurrent] = useState<Source>(),
     [db, setDb] = useState<Adapter>(),
@@ -138,6 +140,18 @@ function App() {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setNotice(""), 3200);
   };
+  function refreshApp() {
+    if (busy || saving || updates.checking) return;
+    if (document.querySelector(".sheet[data-editing]")) {
+      toast("请先保存或取消单元格编辑");
+      return;
+    }
+    if (!navigator.onLine) {
+      toast("请联网后再更新");
+      return;
+    }
+    location.reload();
+  }
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.setItem("freedb-theme", dark ? "dark" : "light");
@@ -634,6 +648,23 @@ function App() {
             <Settings2 />
           </button>
         </header>
+        {updates.show && !modal && (
+          <div className="updateNotice" role="status">
+            <span>发现新版本 v{updates.version}</span>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || saving || updates.checking}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={refreshApp}
+            >
+              刷新更新
+            </button>
+            <button type="button" onClick={updates.later}>
+              稍后
+            </button>
+          </div>
+        )}
         {current && db && (
           <Tabs
             key={current.id}
@@ -1082,6 +1113,29 @@ function App() {
           {modal === "存储与设置" && (
             <div className="stack">
               <div className="stat">
+                <b>FreeDB v{version}</b>
+                <button
+                  className="outline"
+                  disabled={updates.checking || busy || saving}
+                  onClick={updates.check}
+                >
+                  <RefreshCw className={updates.checking ? "spin" : ""} />
+                  {updates.checking ? "检查中…" : "检查更新"}
+                </button>
+              </div>
+              {updates.version && (
+                <button
+                  className="primary"
+                  disabled={busy || saving || updates.checking}
+                  onClick={refreshApp}
+                >
+                  刷新更新至 v{updates.version}
+                </button>
+              )}
+              {!updates.checking && updates.message && (
+                <small role="status">{updates.message}</small>
+              )}
+              <div className="stat">
                 <Monitor />
                 本机浏览器 · 独立存储
               </div>
@@ -1131,5 +1185,3 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
-if (import.meta.env.PROD && "serviceWorker" in navigator)
-  navigator.serviceWorker.register("./sw.js");

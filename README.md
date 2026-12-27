@@ -14,6 +14,8 @@ Only `dist/` is needed on a trusted HTTPS static host. GitHub Actions checks the
 
 Pages projects under `semisquare.github.io` share a browser origin. For sensitive databases, use a dedicated trusted origin. Enter credentials only in the running application, never in the repository or build settings.
 
+The production app checks for updates on launch, reconnect and return to the foreground. You can also check in Settings. Navigation prefers the network and falls back to the installed shell offline. Open tabs only reload on request; the previous release stays cached for lazy-loaded modules. Run `node scripts/updates.mjs` after building to test upgrade and offline behavior.
+
 ## Data and permissions
 
 Open tabs and the selected table are saved independently per connection. Right-click a tab or use the overflow menu to close one, others, or all tabs for the current database.

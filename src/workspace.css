@@ -622,3 +622,18 @@ dialog:has(.ordered) {
     font-size: 16px;
   }
 }
+.updateNotice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 6px;
+  background: var(--mint);
+  color: var(--teal);
+  padding: 5px 8px;
+  font-size: 13px;
+}
+.updateNotice button {
+  padding: 3px 8px;
+}

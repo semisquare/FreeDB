@@ -38,6 +38,10 @@ jobs:
           pnpm preview --host 127.0.0.1 --port 4173 --strictPort &
           curl --silent --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ -o /dev/null
           node scripts/views.mjs
+      - name: Check updates, multi-tab editing and offline recovery
+        env:
+          BROWSER: chrome
+        run: node scripts/updates.mjs
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
