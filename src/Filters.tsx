@@ -3,13 +3,6 @@ import { useState, useContext, useRef, type ReactNode } from "react";
 import type { Group, Rule, View } from "./store";
 import { Choices, Picker } from "./Choices";
 import { operators, noValue } from "./query";
-export function options(items: string[]) {
-  return items.map((n) => (
-    <option key={n} value={n}>
-      {n}
-    </option>
-  ));
-}
 export const rule = (field: string): Rule => ({ field, op: "等于", a: "" });
 export function incomplete(g?: Group): boolean {
   return !!g?.items.some((r) =>
@@ -125,21 +118,18 @@ export function SortEditor({
       <Ordered items={items} set={set}>
         {(x, i) => (
           <div className="clause">
-            <select
-              aria-label="排序字段"
+            <Picker
+              label="排序字段"
               value={x.field}
-              onChange={(e) => patch(i, { field: e.target.value })}
-            >
-              {options(names.filter((n) => n === x.field || free.includes(n)))}
-            </select>
-            <select
-              aria-label="排序方向"
-              value={x.desc ? "1" : "0"}
-              onChange={(e) => patch(i, { desc: e.target.value === "1" })}
-            >
-              <option value="0">升序</option>
-              <option value="1">降序</option>
-            </select>
+              items={names.filter((n) => n === x.field || free.includes(n))}
+              onChange={(field) => patch(i, { field })}
+            />
+            <Picker
+              label="排序方向"
+              value={x.desc ? "降序" : "升序"}
+              items={["升序", "降序"]}
+              onChange={(s) => patch(i, { desc: s === "降序" })}
+            />
           </div>
         )}
       </Ordered>
@@ -189,14 +179,13 @@ export function Rules({
   }
   return (
     <div className="rules">
-      <select
-        aria-label="组合方式"
+      <Picker
+        label="组合方式"
         value={g.any ? "or" : "and"}
-        onChange={(e) => set({ ...g, any: e.target.value === "or" })}
-      >
-        <option value="and">满足全部条件 AND</option>
-        <option value="or">满足任意条件 OR</option>
-      </select>
+        items={["and", "or"]}
+        format={(v) => (v === "or" ? "满足任意条件 OR" : "满足全部条件 AND")}
+        onChange={(v) => set({ ...g, any: v === "or" })}
+      />
       <Ordered items={g.items} set={(items) => set({ ...g, items })}>
         {(x, i) => (
           <div key={i} className="clause">
@@ -215,22 +204,18 @@ export function Rules({
                   checked={!x.off}
                   onChange={() => patch(i, { off: !x.off })}
                 />
-                <select
-                  aria-label="筛选字段"
+                <Picker
+                  label="筛选字段"
                   value={x.field}
-                  onChange={(e) =>
-                    patch(i, { field: e.target.value, a: "", b: "" })
-                  }
-                >
-                  {options(names)}
-                </select>
-                <select
-                  aria-label="筛选方式"
+                  items={names}
+                  onChange={(field) => patch(i, { field, a: "", b: "" })}
+                />
+                <Picker
+                  label="筛选方式"
                   value={x.op}
-                  onChange={(e) => patch(i, { op: e.target.value })}
-                >
-                  {options(operators)}
-                </select>
+                  items={operators}
+                  onChange={(op) => patch(i, { op })}
+                />
                 {catalog[x.field] && ["等于", "不等于"].includes(x.op) ? (
                   <>
                     <Picker

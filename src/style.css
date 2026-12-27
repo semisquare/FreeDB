@@ -43,8 +43,7 @@ body {
   overflow: hidden;
 }
 button,
-input,
-select {
+input {
   font: inherit;
   color: inherit;
   min-width: 0;
@@ -89,7 +88,6 @@ button:disabled {
 }
 button:focus-visible,
 input:focus,
-select:focus,
 td:focus {
   outline: 2px solid var(--teal);
   outline-offset: -2px;
@@ -120,8 +118,7 @@ svg {
   color: white;
 }
 .outline,
-input,
-select {
+input {
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--bg);
@@ -345,6 +342,8 @@ main {
 }
 .tabmenu {
   position: fixed;
+  overflow: auto;
+  overscroll-behavior: contain;
   z-index: 30;
   width: 180px;
   border: 1px solid var(--line);
@@ -412,7 +411,8 @@ main {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.definition select {
+.definition .pickTrigger {
+  width: 110px;
   max-width: 120px;
 }
 .definition button {
@@ -679,8 +679,7 @@ tr:hover td {
 tr.selected td {
   background: var(--mint);
 }
-td input:not([type="checkbox"]),
-td select {
+td input:not([type="checkbox"]) {
   width: 100%;
   padding: 5px;
 }
@@ -760,7 +759,6 @@ footer {
   color: var(--muted);
   gap: 12px;
 }
-footer select,
 footer button {
   padding: 5px 8px;
   font-size: 12px;
@@ -838,8 +836,7 @@ form label {
   gap: 6px;
   font-size: 13px;
 }
-form input,
-form select {
+form input {
   font-size: 14px;
   width: 100%;
 }
@@ -1051,9 +1048,6 @@ dialog p {
     font-size: 12px;
     height: 49px;
   }
-  footer select {
-    padding: 5px 2px;
-  }
   .switch svg {
     display: none;
   }
@@ -1063,8 +1057,7 @@ dialog p {
   dialog section {
     padding: 18px;
   }
-  form input,
-  form select {
+  form input {
     font-size: 16px;
   }
   .toast {

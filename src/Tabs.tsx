@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Ellipsis, Table2, X } from "lucide-react";
+import { useMenuPosition } from "./menu";
 
 export default function Tabs({
   items,
@@ -17,6 +18,7 @@ export default function Tabs({
   const [menu, setMenu] = useState<{ t: string; x: number; y: number }>();
   const box = useRef<HTMLDivElement>(null),
     bar = useRef<HTMLDivElement>(null);
+  useMenuPosition(box, menu);
   useEffect(() => {
     bar.current
       ?.querySelector(".here")
@@ -34,13 +36,11 @@ export default function Tabs({
     const hide = () => setMenu(undefined);
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
-    window.addEventListener("resize", hide);
     window.addEventListener("blur", hide);
     box.current?.querySelector("button")?.focus();
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", escape);
-      window.removeEventListener("resize", hide);
       window.removeEventListener("blur", hide);
     };
   }, [menu]);
@@ -97,15 +97,7 @@ export default function Tabs({
         </button>
       </div>
       {menu && (
-        <div
-          ref={box}
-          role="menu"
-          className="tabmenu"
-          style={{
-            left: Math.max(4, Math.min(menu.x, innerWidth - 188)),
-            top: Math.max(4, Math.min(menu.y, innerHeight - 165)),
-          }}
-        >
+        <div ref={box} role="menu" className="tabmenu">
           <strong>{menu.t}</strong>
           <button role="menuitem" onClick={() => remove(menu.t)}>
             关闭标签页

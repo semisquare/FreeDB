@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2, KeyRound } from "lucide-react";
 import { field, statement, types, type Field, type Change } from "./schema";
 import type { Adapter, Col } from "./data";
+import { Picker } from "./Choices";
 
 const labels = {
   create: "创建表",
@@ -120,49 +121,41 @@ export default function Structure({
             </details>
             <label>
               操作
-              <select
-                aria-label="操作"
+              <Picker
+                label="操作"
                 value={action}
-                onChange={(e) => {
-                  setAction(e.target.value as Change["action"]);
+                items={["add", "renameColumn", "dropColumn", "rename", "drop"]}
+                format={(s) => labels[s as Change["action"]]}
+                onChange={(s) => {
+                  setAction(s as Change["action"]);
+                  if (
+                    s === "dropColumn" &&
+                    cols.find((c) => c.name === column)?.pk
+                  )
+                    setColumn(cols.find((c) => !c.pk)?.name || "");
                   setName("");
                   setConfirmation("");
                   setError("");
                 }}
-              >
-                {(
-                  [
-                    "add",
-                    "renameColumn",
-                    "dropColumn",
-                    "rename",
-                    "drop",
-                  ] as const
-                ).map((k) => (
-                  <option value={k} key={k}>
-                    {labels[k]}
-                  </option>
-                ))}
-              </select>
+              />
             </label>
           </>
         )}
         {(action === "renameColumn" || action === "dropColumn") && (
           <label>
             选择字段
-            <select
+            <Picker
+              label="选择字段"
+              items={cols.map((c) => c.name)}
+              unavailable={(n) =>
+                action === "dropColumn" && !!cols.find((c) => c.name === n)?.pk
+              }
               value={column}
-              onChange={(e) => {
-                setColumn(e.target.value);
+              onChange={(s) => {
+                setColumn(s);
                 setConfirmation("");
               }}
-            >
-              {cols.map((c) => (
-                <option key={c.name} disabled={c.pk && action === "dropColumn"}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            />
           </label>
         )}
         {(create || action === "rename" || action === "renameColumn") && (
@@ -188,20 +181,17 @@ export default function Structure({
                   value={f.name}
                   onChange={(e) => update(i, { name: e.target.value })}
                 />
-                <select
-                  aria-label={`字段类型 ${i + 1}`}
+                <Picker
+                  label={`字段类型 ${i + 1}`}
+                  items={types}
                   value={f.type}
-                  onChange={(e) =>
+                  onChange={(s) =>
                     update(i, {
-                      type: e.target.value as Field["type"],
-                      auto: e.target.value === "INTEGER" && f.auto,
+                      type: s as Field["type"],
+                      auto: s === "INTEGER" && f.auto,
                     })
                   }
-                >
-                  {types.map((t) => (
-                    <option key={t}>{t}</option>
-                  ))}
-                </select>
+                />
                 {create && (
                   <button
                     type="button"

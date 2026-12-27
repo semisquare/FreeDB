@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pick, inBounds } from "./menus.mjs";
 import { chromium } from "playwright-core";
 const browser = await chromium.launch({
   channel: process.env.BROWSER || "msedge",
@@ -89,27 +90,27 @@ try {
   await page.getByRole("heading", { name: '测试 "表"' }).waitFor();
   await btn("表结构").click();
   await page.getByLabel("字段名 1").fill("金额");
-  await page.getByLabel("字段类型 1").selectOption("REAL");
+  await pick(page, "字段类型 1", "REAL");
   await page
     .locator("dialog")
     .getByRole("button", { name: "添加字段" })
     .click();
   await page.locator("th").getByText("金额").waitFor();
   await btn("表结构").click();
-  await page.getByLabel("操作").selectOption("renameColumn");
-  await page.getByLabel("选择字段").selectOption("金额");
+  await pick(page, "操作", "重命名字段");
+  await pick(page, "选择字段", "金额");
   await page.getByLabel("新字段名").fill("价格");
   await btn("重命名字段").click();
   await page.locator("th").getByText("价格").waitFor();
   await btn("表结构").click();
-  await page.getByLabel("操作").selectOption("dropColumn");
-  await page.getByLabel("选择字段").selectOption("价格");
+  await pick(page, "操作", "删除字段");
+  await pick(page, "选择字段", "价格");
   assert.equal(await btn("删除字段").isDisabled(), true);
   await page.getByLabel("确认删除").fill("价格");
   await btn("删除字段").click();
   await page.locator("dialog").waitFor({ state: "hidden" });
   await btn("表结构").click();
-  await page.getByLabel("操作").selectOption("rename");
+  await pick(page, "操作", "重命名表");
   await page.getByLabel("新表名").fill("已改名");
   await btn("重命名表").click();
   await page.getByRole("heading", { name: "已改名" }).waitFor();
@@ -138,7 +139,7 @@ try {
   await page.getByRole("heading", { name: "已改名" }).waitFor();
   assert.equal(await tabs.count(), 2);
   await btn("表结构").click();
-  await page.getByLabel("操作").selectOption("drop");
+  await pick(page, "操作", "删除表");
   await page.getByLabel("确认删除").fill("已改名");
   await btn("删除表").click();
   await page.getByText("第一条").waitFor();
@@ -321,6 +322,15 @@ try {
   phone.setDefaultTimeout(8000);
   await phone.goto(base);
   await phone.getByText("共 128 条记录").waitFor();
+  await phone.getByRole("button", { name: "编辑", exact: true }).tap();
+  await phone.getByLabel("填充模式").tap();
+  await inBounds(phone.locator(".pickMenu"));
+  await phone.getByRole("option", { name: "工作日", exact: true }).tap();
+  assert.equal(
+    await phone.getByLabel("填充模式").getAttribute("data-value"),
+    "工作日",
+  );
+  await phone.getByRole("button", { name: "预览", exact: true }).tap();
   await phone.getByLabel("每页条数").tap();
   const bounds = await phone.locator(".pickMenu").boundingBox();
   assert.ok(

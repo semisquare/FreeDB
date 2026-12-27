@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pick } from "./menus.mjs";
 import { chromium } from "playwright-core";
 const browser = await chromium.launch({
   channel: process.env.BROWSER || "msedge",
@@ -63,19 +64,19 @@ try {
   await value(0, 3, "A007");
   await btn("添加字段").click();
   await page.locator("[name=name]").fill("单价");
-  await page.getByLabel("显示类型").selectOption("货币");
+  await pick(page, "显示类型", "货币");
   await page.locator("dialog .primary").click();
   await page.locator("th").getByText("单价").waitFor();
   await btn("新建视图").click();
   await page.locator("[name=name]").fill("订单卡片");
-  await page.locator("[name=mode]").selectOption("卡片");
+  await pick(page, "视图类型", "卡片");
   await btn("创建视图").click();
   await btn("卡片设置").click();
-  await page.locator("dialog select").first().selectOption("备注");
+  await pick(page, "标题", "备注");
   await btn("保存卡片设置").click();
   await btn("筛选").click();
-  await page.getByLabel("筛选字段").selectOption("名称");
-  await page.getByLabel("筛选方式").selectOption("属于");
+  await pick(page, "筛选字段", "名称");
+  await pick(page, "筛选方式", "属于");
   await page.getByPlaceholder("逗号分隔").fill("A003,A007");
   await btn("应用筛选").click();
   await page.getByText("共 2 条记录").waitFor();
@@ -86,7 +87,7 @@ try {
   await btn("订单明细").click();
   await btn("图表").click();
   await btn("添加图表").click();
-  await page.locator("dialog select").first().selectOption("指标");
+  await pick(page, "类型", "指标");
   await btn("保存图表").click();
   await page.locator(".tile h1").getByText("128").waitFor();
   for (const [scope, count] of [
@@ -94,10 +95,7 @@ try {
     ["勾选记录", "1"],
   ]) {
     await page.locator('.tile [aria-label="编辑图表"]').last().click();
-    await page
-      .locator("dialog select")
-      .filter({ hasText: "全部匹配记录" })
-      .selectOption(scope);
+    await pick(page, "统计范围", scope);
     await btn("保存图表").click();
     if (scope === "勾选记录") {
       await page.locator(".dashboard summary").click();

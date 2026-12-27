@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useMenuPosition } from "./menu";
 import { Check, ChevronDown, ArrowUp, ArrowDown, Plus, X } from "lucide-react";
 
 type Catalog = { items: string[]; colors?: Record<string, string> };
@@ -40,7 +41,9 @@ type Props = {
   label: string;
   field?: string;
   value: string;
-  items?: string[];
+  items?: readonly string[];
+  format?: (value: string) => React.ReactNode;
+  unavailable?: (value: string) => boolean;
   onChange: (s: string) => void;
   disabled?: boolean;
   inline?: boolean;
@@ -52,6 +55,8 @@ export function Picker({
   field,
   value,
   items,
+  format,
+  unavailable,
   onChange,
   disabled,
   inline,
@@ -65,6 +70,7 @@ export function Picker({
   const trigger = useRef<HTMLButtonElement>(null),
     menu = useRef<HTMLDivElement>(null);
   const [host, setHost] = useState<Element>();
+  useMenuPosition(menu, host && open ? trigger : undefined, field ? 202 : 136);
   useLayoutEffect(() => {
     setHost(trigger.current!.closest("dialog") || document.body);
   }, []);
@@ -84,39 +90,9 @@ export function Picker({
     if (!open || !host) return;
     const el = menu.current!,
       anchor = trigger.current!;
-    function position() {
-      const rect = anchor.getBoundingClientRect(),
-        vp = window.visualViewport;
-      const x = (vp?.offsetLeft || 0) + 8,
-        y = (vp?.offsetTop || 0) + 8;
-      const right = x + (vp?.width || innerWidth) - 16,
-        bottom = y + (vp?.height || innerHeight) - 16;
-      const above = rect.top - y - 5,
-        below = bottom - rect.bottom - 5;
-      const width = Math.min(
-        right - x,
-        Math.max(field ? 202 : 132, rect.width),
-      );
-      const up =
-        above > below && (!field || below < Math.min(300, el.scrollHeight + 4));
-      Object.assign(el.style, {
-        width: width + "px",
-        maxHeight: Math.max(0, Math.min(320, up ? above : below)) + "px",
-        left: Math.max(x, Math.min(rect.left, right - width)) + "px",
-      });
-      el.style.top =
-        Math.max(
-          y,
-          Math.min(
-            bottom - el.offsetHeight,
-            up ? rect.top - 5 - el.offsetHeight : rect.bottom + 5,
-          ),
-        ) + "px";
-    }
-    position();
     const active =
-      el.querySelector<HTMLElement>("[aria-selected=true]") ||
-      el.querySelector<HTMLElement>("button,input");
+      el.querySelector<HTMLElement>("[aria-selected=true]:enabled") ||
+      el.querySelector<HTMLElement>("button:enabled,input");
     active?.focus({ preventScroll: true });
     if (active)
       el.scrollTop = Math.max(0, active.offsetTop - el.clientHeight / 2);
@@ -126,17 +102,9 @@ export function Picker({
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside, true);
-    window.addEventListener("scroll", position, true);
-    window.addEventListener("resize", position);
-    window.visualViewport?.addEventListener("resize", position);
-    window.visualViewport?.addEventListener("scroll", position);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside, true);
-      window.removeEventListener("scroll", position, true);
-      window.removeEventListener("resize", position);
-      window.visualViewport?.removeEventListener("resize", position);
-      window.visualViewport?.removeEventListener("scroll", position);
     };
   }, [open, host]);
   const display = (s: string) =>
@@ -147,7 +115,7 @@ export function Picker({
         <small>请选择</small>
       )
     ) : (
-      s + " 条 / 页"
+      <span className="pickText">{format ? format(s) : s}</span>
     );
   return (
     <>
@@ -156,6 +124,7 @@ export function Picker({
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}
+        data-value={value}
         type="button"
         disabled={disabled}
         className="pickTrigger"
@@ -186,7 +155,10 @@ export function Picker({
                 trigger.current?.focus();
                 close();
               }
-              if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+              if (
+                ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) &&
+                !(e.target instanceof HTMLInputElement)
+              ) {
                 e.preventDefault();
                 const elements = Array.from(
                   menu.current!.querySelectorAll<HTMLElement>(
@@ -194,10 +166,16 @@ export function Picker({
                   ),
                 );
                 elements[
-                  (elements.indexOf(document.activeElement as HTMLElement) +
-                    (e.key === "ArrowDown" ? 1 : -1) +
-                    elements.length) %
-                    elements.length
+                  e.key === "Home"
+                    ? 0
+                    : e.key === "End"
+                      ? elements.length - 1
+                      : (elements.indexOf(
+                          document.activeElement as HTMLElement,
+                        ) +
+                          (e.key === "ArrowDown" ? 1 : -1) +
+                          elements.length) %
+                        elements.length
                 ]?.focus();
               }
             }}
@@ -208,6 +186,7 @@ export function Picker({
                   key={s}
                   type="button"
                   role="option"
+                  disabled={unavailable?.(s)}
                   aria-selected={s === value}
                   onClick={() => choose(s)}
                 >
@@ -299,24 +278,19 @@ export function OptionEditor({
       <small>修改选项不会改写已有记录。本页已有值也会显示在菜单中。</small>
       {rows.map(({ name, color }, i) => (
         <div key={i} className="choiceRow">
-          <select
-            aria-label={"选项颜色 " + (i + 1)}
-            className={color}
+          <Picker
+            label={"选项颜色 " + (i + 1)}
+            items={palette}
+            format={(p) => (
+              <span className={"pill " + p}>
+                {["紫", "蓝", "绿", "橙", "粉", "青", "灰"][palette.indexOf(p)]}
+              </span>
+            )}
             value={color}
-            onChange={(e) =>
-              set(
-                rows.map((r, j) =>
-                  j === i ? { ...r, color: e.target.value } : r,
-                ),
-              )
+            onChange={(color) =>
+              set(rows.map((r, j) => (j === i ? { ...r, color } : r)))
             }
-          >
-            {palette.map((p, j) => (
-              <option key={p} className={p} value={p}>
-                {["紫", "蓝", "绿", "橙", "粉", "青", "灰"][j]}
-              </option>
-            ))}
-          </select>
+          />
           <input
             required
             aria-label={"选项名称 " + (i + 1)}

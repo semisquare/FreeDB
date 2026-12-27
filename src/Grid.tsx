@@ -36,7 +36,7 @@ import { prefs, key, type View } from "./store";
 import type { Adapter, Col, Row, Mutation } from "./data";
 import { field, type Change, type Field } from "./schema";
 import { convert, format, icons, text } from "./fields";
-import { FilterEditor, summary, options, SortEditor } from "./Filters";
+import { FilterEditor, summary, SortEditor } from "./Filters";
 import { Choices, Picker, RecordChoice, OptionEditor } from "./Choices";
 import { Cards, CardSettings } from "./Cards";
 import Sheet from "./Sheet";
@@ -86,6 +86,7 @@ export default function Grid({
 }: Props) {
   const k = key(id, table);
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  const [newMode, setNewMode] = useState(modes[0]);
   const [cols, setCols] = useState<Col[]>([]),
     [views, setViews] = useState<View[]>([]),
     [index, setIndex] = useState(0),
@@ -276,6 +277,7 @@ export default function Grid({
     setRow(r);
     setSaveError("");
     setChoice(c ? type(c) : "文本");
+    if (m === "新建视图") setNewMode(modes[0]);
   }
   const close = () => {
     if (!saving) setModal("");
@@ -388,7 +390,7 @@ export default function Grid({
     e.preventDefault();
     const f = new FormData(e.currentTarget),
       name = String(f.get("name")).trim(),
-      m = String(f.get("mode"));
+      m = newMode;
     if (
       !name ||
       views.some(
@@ -750,6 +752,7 @@ export default function Grid({
           <>
             <Picker
               label="每页条数"
+              format={(s) => s + " 条 / 页"}
               value={String(size)}
               items={["10", "20", "50", "100", "200"]}
               onChange={(n) => update({ size: +n })}
@@ -810,7 +813,13 @@ export default function Grid({
               {modal === "新建视图" ? (
                 <>
                   <label>
-                    视图类型<select name="mode">{options(modes)}</select>
+                    视图类型
+                    <Picker
+                      label="视图类型"
+                      items={modes}
+                      value={newMode}
+                      onChange={setNewMode}
+                    />
                   </label>
                   <label className="flag">
                     <input type="checkbox" name="inherit" />
@@ -988,12 +997,12 @@ export default function Grid({
               </label>
               <label>
                 显示类型
-                <select
+                <Picker
+                  label="显示类型"
                   value={choice}
-                  onChange={(e) => setChoice(e.target.value)}
-                >
-                  {options(Object.keys(icons))}
-                </select>
+                  items={Object.keys(icons)}
+                  onChange={setChoice}
+                />
               </label>
               {choice === "单选" && (
                 <OptionEditor

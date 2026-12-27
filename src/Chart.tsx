@@ -25,7 +25,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { Dialog } from "./main";
-import { Rules, options, incomplete } from "./Filters";
+import { Rules, incomplete } from "./Filters";
+import { Picker } from "./Choices";
 import { aggregates } from "./query";
 import type { Adapter, Col, Row } from "./data";
 import type { Panel, View } from "./store";
@@ -341,6 +342,10 @@ export default function Dashboard({
     color: "#129c84",
   };
   const panels = v.panels || [basic];
+  const invalid =
+    draft &&
+    (incomplete(draft.rules) ||
+      (draft.op !== "记录数" && !names.includes(draft.metric)));
   function change(p: Partial<Panel>) {
     set({ ...draft!, ...p });
   }
@@ -436,7 +441,7 @@ export default function Dashboard({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (incomplete(draft.rules)) return;
+              if (invalid) return;
               put(draft);
               set(undefined);
             }}
@@ -451,41 +456,41 @@ export default function Dashboard({
             </label>
             <label>
               类型
-              <select
+              <Picker
+                label="类型"
                 value={draft.kind}
-                onChange={(e) => change({ kind: e.target.value })}
-              >
-                {options(kinds)}
-              </select>
+                items={kinds}
+                onChange={(kind) => change({ kind })}
+              />
             </label>
             {draft.kind !== "指标" && (
               <>
                 <label>
                   分组字段
-                  <select
+                  <Picker
+                    label="分组字段"
                     value={draft.group}
-                    onChange={(e) => change({ group: e.target.value })}
-                  >
-                    {options(names)}
-                  </select>
+                    items={names}
+                    onChange={(group) => change({ group })}
+                  />
                 </label>
                 <label>
                   日期粒度
-                  <select
+                  <Picker
+                    label="日期粒度"
                     value={draft.period || "原值"}
-                    onChange={(e) => change({ period: e.target.value })}
-                  >
-                    {options(["原值", "按天", "按周", "按月", "按年"])}
-                  </select>
+                    items={["原值", "按天", "按周", "按月", "按年"]}
+                    onChange={(period) => change({ period })}
+                  />
                 </label>
                 <label>
                   排序
-                  <select
+                  <Picker
+                    label="排序"
                     value={draft.sort || "按分组"}
-                    onChange={(e) => change({ sort: e.target.value })}
-                  >
-                    {options(["按分组", "降序", "升序"])}
-                  </select>
+                    items={["按分组", "降序", "升序"]}
+                    onChange={(sort) => change({ sort })}
+                  />
                 </label>
                 <label>
                   分组上限
@@ -502,43 +507,39 @@ export default function Dashboard({
             )}
             <label>
               统计方式
-              <select
+              <Picker
+                label="统计方式"
                 value={draft.op}
-                onChange={(e) =>
-                  change({
-                    op: e.target.value,
-                    metric: e.target.value === "记录数" ? "" : draft.metric,
-                  })
+                items={aggregates}
+                onChange={(op) =>
+                  change({ op, metric: op === "记录数" ? "" : draft.metric })
                 }
-              >
-                {options(aggregates)}
-              </select>
+              />
             </label>
             {draft.op !== "记录数" && (
               <label>
                 统计字段
-                <select
-                  required
+                <Picker
+                  label="统计字段"
                   value={draft.metric}
-                  onChange={(e) => change({ metric: e.target.value })}
-                >
-                  <option value="">选择字段</option>
-                  {options(names)}
-                </select>
+                  items={names}
+                  format={(s) => s || "选择字段"}
+                  onChange={(metric) => change({ metric })}
+                />
               </label>
             )}
             <label>
               统计范围
-              <select
+              <Picker
+                label="统计范围"
                 value={draft.scope || "全部匹配记录"}
-                onChange={(e) => change({ scope: e.target.value })}
-              >
-                {options([
+                onChange={(scope) => change({ scope })}
+                items={[
                   "全部匹配记录",
                   "全表",
                   ...(cols.some((c) => c.pk) ? ["当前页", "勾选记录"] : []),
-                ])}
-              </select>
+                ]}
+              />
             </label>
             <small>“全表”忽略视图搜索及筛选。以下条件仅作用于本图。</small>
             <Rules
@@ -578,7 +579,7 @@ export default function Dashboard({
                 整行
               </label>
             </div>
-            <button className="primary" disabled={incomplete(draft.rules)}>
+            <button className="primary" disabled={invalid}>
               保存图表
             </button>
           </form>

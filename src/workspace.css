@@ -50,7 +50,7 @@
 .sheet td[data-pos]:focus {
   outline: 0;
 }
-.sheet td[data-pos] > *:not(input, select, .fillDot, .moveHandle) {
+.sheet td[data-pos] > *:not(input, .pickTrigger, .fillDot, .moveHandle) {
   pointer-events: none;
 }
 .sheet td.picked,
@@ -149,7 +149,6 @@
 .sheetbar small {
   font-size: 11px;
 }
-.sheetbar select,
 .sheetbar button {
   padding: 3px 6px;
 }
@@ -219,7 +218,7 @@
   flex-wrap: wrap;
   margin: 9px 0;
 }
-.clause select,
+.clause .pickTrigger,
 .clause input:not([type="checkbox"]) {
   min-width: min(90px, 100%);
   flex: 1;
@@ -424,12 +423,40 @@ textarea {
   }
 }
 @media (max-height: 500px) {
-  .sheetbar,
-  .summary {
-    bottom: 36px;
-  }
   .toolbar {
+    flex-wrap: nowrap;
+    height: 40px;
     min-height: 40px;
+    padding-block: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .toolbar nav {
+    flex: 1 1 40%;
+    min-width: 68px;
+  }
+  .toolbar .search {
+    flex: 1 1 20%;
+    min-width: 72px;
+  }
+  .heading {
+    padding-block: 1px;
+  }
+  .tabs {
+    height: 33px;
+  }
+  .sheet th,
+  .sheet th button {
+    height: 32px;
+  }
+  .sheet th button {
+    padding-block: 2px;
+  }
+  .viewport {
+    min-height: 76px;
+  }
+  main {
+    overflow-y: auto;
   }
 }
 input[name="token"]::-ms-reveal {
@@ -442,6 +469,28 @@ input[name="token"]::-ms-reveal {
   padding: 5px 8px;
   min-height: 32px;
   gap: 5px;
+}
+.pickText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pickMenu .pickText {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+form label > .pickTrigger,
+.rules > .pickTrigger {
+  width: 100%;
+  min-height: 38px;
+  font-size: 14px;
+}
+.selectionbar {
+  overflow-x: auto;
+}
+.sheetbar {
+  flex: none;
 }
 .pickTrigger .pill,
 .pickMenu .pill {
@@ -503,7 +552,7 @@ input[name="token"]::-ms-reveal {
   padding: 4px;
   width: 28px;
 }
-.choiceRow select {
+.choiceRow .pickTrigger {
   width: 62px;
   flex: none;
   padding: 6px;
@@ -544,7 +593,8 @@ input[name="token"]::-ms-reveal {
   font-size: 11px;
   gap: 0;
 }
-.clause .pickTrigger {
+.clause .pickTrigger:has(.pill),
+.clause .pickTrigger:has(small) {
   flex: 1 0 100%;
 }
 .sheet td[data-pos] > .pickTrigger {

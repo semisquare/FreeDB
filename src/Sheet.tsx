@@ -30,7 +30,7 @@ import {
 } from "./fill";
 import type { Col, Row, Mutation } from "./data";
 import type { View } from "./store";
-import { options } from "./Filters";
+import { useMenuPosition } from "./menu";
 import { Picker } from "./Choices";
 type Props = {
   bar: HTMLDivElement | null;
@@ -96,6 +96,8 @@ export default function Sheet({
     drag = useRef(""),
     cancel = useRef(false),
     pending = useRef(false);
+  const context = useRef<HTMLDivElement>(null);
+  useMenuPosition(context, popup);
   const total = rows.length,
     blank = edit && last,
     limit = total + (blank ? 1 : 0);
@@ -733,13 +735,7 @@ export default function Sheet({
                         if (active) return;
                         e.preventDefault();
                         if (!hit) focus(p);
-                        menu({
-                          x: Math.min(innerWidth - 175, e.clientX),
-                          y: Math.max(
-                            6,
-                            Math.min(innerHeight - 300, e.clientY),
-                          ),
-                        });
+                        menu({ x: e.clientX, y: e.clientY });
                       }}
                     >
                       {active ? (
@@ -858,13 +854,12 @@ export default function Sheet({
                   <Redo2 />
                 </button>
                 填充
-                <select
-                  aria-label="填充模式"
+                <Picker
+                  label="填充模式"
                   value={pattern}
-                  onChange={(e) => setPattern(e.target.value)}
-                >
-                  {options(patterns)}
-                </select>
+                  items={patterns}
+                  onChange={setPattern}
+                />
                 <small>拖动右下角填充 · Ctrl 拖动复制</small>
                 {range && (
                   <button className="tapEdit" onClick={() => start(range.b)}>
@@ -884,7 +879,7 @@ export default function Sheet({
           bar,
         )}
       {popup && rect && range && (
-        <div className="tabmenu" style={{ left: popup.x, top: popup.y }}>
+        <div ref={context} className="tabmenu">
           <button
             onClick={() =>
               navigator.clipboard

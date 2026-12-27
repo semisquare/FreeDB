@@ -1,7 +1,6 @@
 import { useState, useContext } from "react";
-import { Choices, Tag } from "./Choices";
+import { Choices, Tag, Picker } from "./Choices";
 import { Cell, text } from "./fields";
-import { options } from "./Filters";
 import type { Col, Row } from "./data";
 import type { CardConfig } from "./store";
 
@@ -15,6 +14,7 @@ export function CardSettings({
   apply: (cfg: CardConfig) => void;
 }) {
   const [draft, set] = useState(config);
+  const labels = ["标题", "副标题", "封面图片链接", "按字段分组"];
   return (
     <form
       onSubmit={(e) => {
@@ -24,14 +24,14 @@ export function CardSettings({
     >
       {(["title", "sub", "cover", "group"] as const).map((k, i) => (
         <label key={k}>
-          {["标题", "副标题", "封面图片链接", "按字段分组"][i]}
-          <select
+          {labels[i]}
+          <Picker
+            label={labels[i]}
             value={draft[k] || ""}
-            onChange={(e) => set({ ...draft, [k]: e.target.value })}
-          >
-            <option value="">{i ? "无" : "首个显示字段"}</option>
-            {options(names)}
-          </select>
+            items={["", ...names]}
+            format={(n) => n || (i ? "无" : "首个显示字段")}
+            onChange={(v) => set({ ...draft, [k]: v })}
+          />
         </label>
       ))}
       {draft.cover && (
@@ -39,22 +39,22 @@ export function CardSettings({
           <p>将按需向图片所在网站请求 HTTPS 图片。</p>
           <label>
             封面比例
-            <select
+            <Picker
+              label="封面比例"
               value={draft.ratio || "16/9"}
-              onChange={(e) => set({ ...draft, ratio: e.target.value })}
-            >
-              {options(["16/9", "4/3", "1/1"])}
-            </select>
+              items={["16/9", "4/3", "1/1"]}
+              onChange={(ratio) => set({ ...draft, ratio })}
+            />
           </label>
           <label>
             显示方式
-            <select
+            <Picker
+              label="显示方式"
               value={draft.fit || "cover"}
-              onChange={(e) => set({ ...draft, fit: e.target.value })}
-            >
-              <option value="cover">裁剪</option>
-              <option value="contain">完整显示</option>
-            </select>
+              items={["cover", "contain"]}
+              format={(s) => (s === "cover" ? "裁剪" : "完整显示")}
+              onChange={(fit) => set({ ...draft, fit })}
+            />
           </label>
         </>
       )}

@@ -1,5 +1,18 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { pick, inBounds, checkDialogMenus } from "./menus.mjs";
 import { chromium } from "playwright-core";
+// Native select popups are outside the page's viewport and cannot be measured.
+const src = new URL("../src/", import.meta.url);
+for (const file of readdirSync(src, { recursive: true }).filter((f) =>
+  f.endsWith(".tsx"),
+)) {
+  assert.doesNotMatch(
+    readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8"),
+    /<select\b/,
+    `${file}: use Picker for viewport-aware dropdowns`,
+  );
+}
 const browser = await chromium.launch({
   channel: process.env.BROWSER || "msedge",
 });
@@ -16,6 +29,56 @@ try {
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:4173/");
   await wait();
   await button("编辑").click();
+  const fill = button("填充模式");
+  const menu = page.locator(".pickMenu");
+  await fill.click();
+  for (const [width, height] of [
+    [1280, 750],
+    [375, 667],
+    [640, 320],
+    [320, 480],
+    [1024, 600],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+    await inBounds(menu);
+    const r = await menu.boundingBox();
+    assert.ok(r.y + r.height <= (await fill.boundingBox()).y);
+  }
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  assert.equal(await fill.getAttribute("data-value"), "按年");
+  await pick(page, "填充模式", "自动");
+  await page.setViewportSize({ width: 640, height: 320 });
+  await page.locator('[data-pos="2:0"]').click({ button: "right" });
+  await inBounds(page.locator(".tabmenu"));
+  await page.keyboard.press("Escape");
+  await button("标签页菜单").click();
+  await inBounds(page.locator(".tabmenu"));
+  await page.keyboard.press("Escape");
+  await pick(page, "每页条数", "20 条 / 页");
+  await button("筛选").click();
+  await pick(page, "筛选方式", "最近 90 天");
+  await checkDialogMenus(page);
+  await button("关闭").click();
+  await page.setViewportSize({ width: 375, height: 620 });
+  await button("卡片").click();
+  await button("卡片设置").click();
+  await pick(page, "封面图片链接", "商品名称");
+  await checkDialogMenus(page);
+  await button("关闭").click();
+  await button("图表").click();
+  await button("添加图表").click();
+  await pick(page, "统计方式", "求和");
+  await checkDialogMenus(page);
+  await button("关闭").click();
+  await button("表格").click();
+  await page.setViewportSize({ width: 1280, height: 750 });
   await cell.dblclick();
   await option("已完成").locator(".pill.green").waitFor();
   await option("运输中").click();
@@ -23,7 +86,8 @@ try {
   await button("撤销").click();
   await cell.locator(".green").waitFor();
   await page.locator("th").getByText("订单状态").click();
-  await page.getByLabel("选项颜色 1", { exact: true }).selectOption("pink");
+  await checkDialogMenus(page);
+  await pick(page, "选项颜色 1", "粉");
   await button("保存设置").click();
   await cell.locator(".pink").waitFor();
   await button("每页条数").click();
@@ -38,15 +102,15 @@ try {
   await page.getByText("1 / 1", { exact: true }).waitFor();
   await button("排序").click();
   const fields = page.getByLabel("排序字段");
-  await fields.first().selectOption("订单状态");
+  await pick(page, "排序字段", "订单状态");
   await button("添加排序条件").click();
-  await fields.last().selectOption("订单金额");
-  await page.getByLabel("排序方向").last().selectOption("1");
+  await pick(page, "排序字段", "订单金额", 1);
+  await pick(page, "排序方向", "降序", 1);
   await page
     .locator(".ruleOrder span")
     .last()
     .dragTo(page.locator(".ordered").first());
-  assert.equal(await fields.first().inputValue(), "订单金额");
+  assert.equal(await fields.first().getAttribute("data-value"), "订单金额");
   await page.getByLabel("上移规则").last().click();
   await button("应用排序").click();
   await page.locator("th .sortRank").last().waitFor();
@@ -66,14 +130,14 @@ try {
     [...actual].sort(([x, a], [y, b]) => (x === y ? b - a : x < y ? -1 : 1)),
   );
   await button("筛选").click();
-  await page.getByLabel("筛选字段").first().selectOption("订单状态");
+  await pick(page, "筛选字段", "订单状态");
   assert.ok(await button("应用筛选").isDisabled());
   await button("筛选值").click();
   await option("已完成").locator(".pink").waitFor();
   await option("已完成").click();
   await button("添加条件").click();
-  await page.getByLabel("筛选字段").last().selectOption("订单金额");
-  await page.getByLabel("筛选方式").last().selectOption("大于");
+  await pick(page, "筛选字段", "订单金额", 1);
+  await pick(page, "筛选方式", "大于", 1);
   await page.getByPlaceholder("筛选值").fill("1000");
   await page.getByLabel("上移规则").last().click();
   await button("应用筛选").click();
@@ -83,12 +147,12 @@ try {
   await page.getByText(`共 ${filtered.length} 条记录`).waitFor();
   await button("筛选").click();
   assert.equal(
-    await page.getByLabel("筛选字段").first().inputValue(),
+    await page.getByLabel("筛选字段").first().getAttribute("data-value"),
     "订单金额",
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Color picker, pagination bounds, multi-column ordering and filter persistence passed",
+    "Fill, pagination, context and dialog menu bounds, color picker, multi-column ordering and filter persistence passed",
   );
 } catch (e) {
   console.log(errors, (await page.locator("body").innerText()).slice(-420));

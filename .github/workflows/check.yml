@@ -14,3 +14,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Check dropdown and context menu bounds
+        env:
+          BROWSER: chrome
+        run: |
+          pnpm preview --host 127.0.0.1 --port 4173 --strictPort &
+          curl --silent --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ -o /dev/null
+          node scripts/views.mjs
