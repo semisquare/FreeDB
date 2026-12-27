@@ -1,0 +1,104 @@
+import Dexie, { type Table } from "dexie";
+export type Source = {
+  id: string;
+  name: string;
+  kind: "SQLite" | "Turso" | "Supabase";
+  url?: string;
+  tables?: string[];
+  vault?: { salt: Uint8Array; iv: Uint8Array; data: ArrayBuffer };
+};
+export type View = {
+  order?: string[];
+  width?: Record<string, number>;
+  formats?: Record<string, string>;
+  options?: Record<string, string>;
+  hidden?: string[];
+  sort?: string;
+  desc?: boolean;
+  mode?: string;
+  chart?: string;
+  metric?: string;
+  formula?: string;
+  filter?: string;
+  value?: string;
+  size?: number;
+};
+const db = new Dexie("freedb.workspace");
+db.version(1).stores({ sources: "id", files: "id", prefs: "id" });
+export const sources: Table<Source, string> = db.table("sources");
+export const files: Table<
+  { id: string; bytes: Uint8Array; rev: number },
+  string
+> = db.table("files");
+export const prefs = db.table("prefs");
+export const key = (id: string, table: string) => id + ":" + table;
+export async function removeSource(id: string) {
+  await db.transaction("rw", [sources, files, prefs], async () => {
+    await sources.delete(id);
+    await files.delete(id);
+    await prefs
+      .where("id")
+      .startsWith(id + ":")
+      .delete();
+  });
+}
+export async function initialize() {
+  await db.transaction("rw", [sources, prefs], async () => {
+    if (!(await prefs.get("initialized"))) {
+      await sources.put({ id: "demo", name: "电商示例库", kind: "SQLite" });
+      await prefs.put({ id: "initialized" });
+    }
+  });
+  return sources.toArray();
+}
+export const tokens = new Map<string, string>();
+async function derive(pass: string, salt: Uint8Array) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(pass),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, hash: "SHA-256", iterations: 600000 },
+    key,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+export async function seal(token: string, pass: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)),
+    iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    await derive(pass, salt),
+    new TextEncoder().encode(token),
+  );
+  return { salt, iv, data };
+}
+export async function unlock(source: Source, pass: string) {
+  const { iv, salt, data } = source.vault!;
+  try {
+    return new TextDecoder().decode(
+      await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        await derive(pass, salt),
+        data,
+      ),
+    );
+  } catch {
+    throw Error("本地密码不正确或凭证已损坏");
+  }
+}
+export async function usage() {
+  let bytes = 0;
+  await files.each((f) => {
+    bytes += f.bytes.byteLength;
+  });
+  const config = new Blob([
+    JSON.stringify([await sources.toArray(), await prefs.toArray()]),
+  ]).size;
+  return { bytes, config };
+}
