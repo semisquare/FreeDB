@@ -1,0 +1,434 @@
+.toolbar nav {
+  min-width: 0;
+  overflow: auto;
+  max-width: 48%;
+  gap: 10px;
+  scrollbar-width: none;
+}
+.toolbar nav button,
+.toolbar .tool {
+  flex: none;
+  width: auto;
+}
+.toolbar .search {
+  flex-shrink: 1;
+  min-width: 72px;
+}
+.toolbar .chosen:after {
+  bottom: 0;
+}
+.toolbar .tool {
+  padding-inline: 7px;
+}
+.filterline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: auto;
+  flex: none;
+  padding: 4px var(--edge);
+  border-bottom: 1px solid var(--line);
+}
+.filterline button {
+  font-size: 12px;
+  background: var(--mint);
+  color: var(--teal);
+  padding: 3px 8px;
+  flex: none;
+}
+.viewport {
+  position: relative;
+}
+.sheet {
+  user-select: none;
+}
+.sheet td[data-pos] {
+  position: relative;
+  cursor: cell;
+  scroll-margin: 48px 60px;
+}
+.sheet td[data-pos]:focus {
+  outline: 0;
+}
+.sheet td[data-pos] > *:not(input, select, .fillDot, .moveHandle) {
+  pointer-events: none;
+}
+.sheet td.picked,
+.sheet tr:hover td.picked {
+  background: var(--mint);
+}
+.sheet td.picked {
+  --n: 0px;
+  --s: 0px;
+  --e: 0px;
+  --w: 0px;
+  box-shadow:
+    inset 0 var(--n) var(--teal),
+    inset 0 var(--s) var(--teal),
+    inset var(--e) 0 var(--teal),
+    inset var(--w) 0 var(--teal);
+}
+.sheet td.north {
+  --n: 2px;
+}
+.sheet td.south {
+  --s: -2px;
+}
+.sheet td.east {
+  --e: -2px;
+}
+.sheet td.west {
+  --w: 2px;
+}
+.sheet td.ghost {
+  background: var(--mint);
+  outline: 1px dashed var(--teal);
+  outline-offset: -2px;
+}
+.fillDot,
+.moveHandle {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+.fillDot {
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: crosshair;
+}
+.fillDot:before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  background: var(--teal);
+  border: 1px solid var(--bg);
+  border-radius: 2px;
+}
+.moveHandle {
+  cursor: move;
+  left: 1px;
+  top: 1px;
+  background: var(--mint);
+  color: var(--teal);
+}
+.moveHandle svg {
+  width: 13px;
+  height: 13px;
+}
+.selectionbar:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--soft);
+  border-top: 1px solid var(--line);
+  min-height: 38px;
+  flex: none;
+  white-space: nowrap;
+}
+.sheetbar,
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.tapEdit {
+  display: none;
+}
+.sheetbar {
+  margin-left: 8px;
+}
+.sheetbar small {
+  font-size: 11px;
+}
+.sheetbar select,
+.sheetbar button {
+  padding: 3px 6px;
+}
+.summary {
+  white-space: nowrap;
+  overflow: auto;
+  padding: 8px 12px;
+  color: var(--teal);
+}
+.rownum {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.rownum input,
+.sheet tr:hover .rownum span,
+.selected .rownum span {
+  display: none;
+}
+.sheet tr:hover .rownum input,
+.selected .rownum input {
+  display: inline-block;
+}
+.sheet .frozen,
+.sheet td.frozen {
+  position: sticky;
+  left: 54px;
+  z-index: 1;
+  background: var(--bg);
+  border-right: 2px solid var(--line);
+}
+.sheet th.frozen {
+  z-index: 3;
+  background: var(--soft);
+}
+.sheet td.frozen.picked {
+  background: var(--mint);
+}
+.sheet td input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+}
+.rules {
+  padding: 10px;
+  background: var(--soft);
+  border-radius: 10px;
+  min-width: 0;
+  flex: 1 0 85%;
+  border: 1px solid var(--line);
+}
+.rules .rules {
+  background: var(--bg);
+}
+.rules > .stat {
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.rules button {
+  font-size: 12px;
+  padding: 4px 6px;
+}
+.clause {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 9px 0;
+}
+.clause select,
+.clause input:not([type="checkbox"]) {
+  min-width: min(90px, 100%);
+  flex: 1;
+  font-size: 13px;
+  padding: 7px;
+}
+.clause input[type="checkbox"] {
+  flex: none;
+}
+.flag {
+  flex-direction: row;
+  align-items: center;
+  white-space: nowrap;
+  gap: 6px;
+}
+textarea {
+  min-height: 90px;
+  padding: 8px;
+  background: var(--bg);
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.gallery,
+.board,
+.dashboard {
+  padding: var(--edge);
+  min-height: 100%;
+  background: var(--side);
+}
+.board {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  width: max-content;
+  min-width: 100%;
+}
+.gallery section,
+.board section {
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+.board section {
+  background: var(--line);
+  padding: 10px;
+}
+.board h3,
+.gallery h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.board .cards,
+.gallery .cards {
+  padding: 0;
+  min-height: 0;
+  background: none;
+}
+.cards button {
+  justify-content: flex-start;
+  min-width: 0;
+  box-shadow: 0 2px 4px #12303c05;
+  text-align: left;
+}
+.cards button b {
+  font-size: 16px;
+}
+.cards button div {
+  min-width: 0;
+}
+.cards button img {
+  border-radius: 6px;
+}
+.dashboard > .stat {
+  margin-bottom: 14px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.tiles .wide {
+  grid-column: 1/-1;
+}
+.tile {
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.tile header {
+  cursor: grab;
+  gap: 3px;
+}
+.tile header strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile header button {
+  padding: 5px;
+  flex: none;
+}
+.tile header button svg {
+  width: 15px;
+}
+.tile small {
+  font-size: 12px;
+  margin: 6px 0 8px;
+}
+.tileResize {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  width: 15px;
+  height: 15px;
+  border-right: 3px double var(--muted);
+  border-bottom: 3px double var(--muted);
+  border-radius: 0 0 5px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.tile.expanded {
+  position: fixed;
+  inset: 14px;
+  z-index: 20;
+  box-shadow: 0 0 0 28px #12213277;
+}
+@media (max-width: 1150px) {
+  .toolbar .tool span {
+    display: none;
+  }
+  .toolbar nav {
+    max-width: 43%;
+  }
+}
+@media (max-width: 860px) {
+  .tiles {
+    grid-template-columns: 1fr;
+  }
+  .toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 85px;
+    padding: 4px var(--edge);
+    align-content: center;
+  }
+  .toolbar nav {
+    flex: 1 0 70%;
+    max-width: calc(100% - 76px);
+    height: 39px;
+  }
+  .toolbar .spacer {
+    display: none;
+  }
+  .toolbar .search {
+    flex: 1 1 30%;
+    max-width: none;
+  }
+  .toolbar .tool {
+    padding: 6px;
+  }
+  .sheetbar small {
+    display: none;
+  }
+  .summary {
+    max-width: 40%;
+    right: 3px;
+  }
+  .sheetbar {
+    margin-left: 2px;
+  }
+  .sheetbar,
+  .summary {
+    bottom: 48px;
+  }
+  .tile {
+    padding: 9px;
+  }
+  .tile header button {
+    padding: 4px;
+  }
+}
+@media (pointer: coarse) {
+  .fillDot {
+    height: 26px;
+    width: 26px;
+  }
+  .fillDot:before {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+  }
+  .tapEdit {
+    display: flex;
+  }
+  .sheetbar small {
+    display: none;
+  }
+}
+@media (max-height: 500px) {
+  .sheetbar,
+  .summary {
+    bottom: 36px;
+  }
+  .toolbar {
+    min-height: 40px;
+  }
+}

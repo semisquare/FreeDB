@@ -73,15 +73,16 @@ try {
   await btn("SQLite").click();
   await btn("新建数据库").click();
   await btn("连接并打开").click();
-  await page.getByRole("heading", { name: "任务" }).waitFor();
+  await page.getByRole("heading", { name: "未命名表格" }).waitFor();
   await btn("编辑").click();
   await btn("新增记录").click();
-  await page.getByLabel("任务名称", { exact: true }).fill("第一条");
+  await page.getByLabel("名称", { exact: true }).fill("第一条");
   await btn("保存记录").click();
   await page.getByText("第一条").waitFor();
   const tabs = page.locator(".tabs > div");
   assert.equal(await tabs.count(), 1);
   await btn("新建数据表").click();
+  await btn("高级设置").click();
   await page.getByLabel("表名", { exact: true }).fill('测试 "表"');
   await page.getByLabel("字段名 2").fill("姓名");
   await btn("创建表").click();
@@ -89,7 +90,10 @@ try {
   await btn("表结构").click();
   await page.getByLabel("字段名 1").fill("金额");
   await page.getByLabel("字段类型 1").selectOption("REAL");
-  await btn("添加字段").click();
+  await page
+    .locator("dialog")
+    .getByRole("button", { name: "添加字段" })
+    .click();
   await page.locator("th").getByText("金额").waitFor();
   await btn("表结构").click();
   await page.getByLabel("操作").selectOption("renameColumn");
@@ -140,42 +144,6 @@ try {
   await page.getByText("第一条").waitFor();
   assert.equal(await tabs.count(), 1);
   // Mock only the provider origin. No test tokens leave this browser.
-  await page.route("https://example.supabase.co/**", (route) => {
-    const root = new URL(route.request().url()).pathname === "/rest/v1/";
-    return route.fulfill({
-      headers: {
-        "access-control-allow-origin": "*",
-        "content-range": "0-0/1",
-        "access-control-expose-headers": "Content-Range",
-      },
-      json: root
-        ? {
-            definitions: {
-              tasks: {
-                properties: {
-                  id: {
-                    format: "integer",
-                    description: "Note: This is a Primary Key.<pk/>",
-                  },
-                  title: { format: "text" },
-                },
-              },
-            },
-          }
-        : [{ id: 1, title: "模拟云端记录" }],
-    });
-  });
-  await btn("连接数据库").click();
-  await btn("Supabase").click();
-  await page.locator("[name=url]").fill("https://example.supabase.co");
-  await page.locator("[name=token]").fill("sb_publishable_test");
-  await page.locator("[name=pass]").fill("local-test-only");
-  await btn("连接并打开").click();
-  await page.getByText("模拟云端记录").waitFor();
-  await page.reload();
-  await page.locator("[name=pass]").fill("local-test-only");
-  await btn("连接并打开").click();
-  await page.getByText("模拟云端记录").waitFor();
   let emptyTurso = true,
     createdSQL = "";
   await page.route("https://mock.turso.io/**", (route) => {
@@ -229,6 +197,7 @@ try {
   await btn("Turso").click();
   await page.locator("[name=url]").fill("libsql://mock.turso.io");
   await page.locator("[name=token]").fill("fake-db-token");
+  await page.locator("[name=pass]").fill("local-test-only");
   await btn("连接并打开").click();
   await page.getByText("已连接，暂无可显示的普通表").waitFor();
   await page
@@ -236,14 +205,15 @@ try {
     .getByRole("button", { name: "新建数据表" })
     .click();
   await page.getByLabel("表名", { exact: true }).fill("tasks");
-  await page.getByLabel("字段名 2").fill("title");
   await btn("创建表").click();
   await page.getByRole("heading", { name: "tasks" }).waitFor();
   assert.match(
     createdSQL,
-    /CREATE TABLE "tasks"[\s\S]*"id" INTEGER PRIMARY KEY AUTOINCREMENT[\s\S]*"title" TEXT/,
+    /CREATE TABLE "tasks"[\s\S]*"_id" INTEGER PRIMARY KEY AUTOINCREMENT[\s\S]*"名称" TEXT/,
   );
-  await btn("刷新数据").click();
+  await page.reload();
+  await page.locator("[name=pass]").fill("local-test-only");
+  await btn("连接并打开").click();
   await page
     .getByText("Turso 模拟记录")
     .waitFor()
@@ -267,7 +237,7 @@ try {
   await phone.getByText("共 12 条记录").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "SQLite CRUD + schema changes, isolated tabs and close menu, restore, search, charts, cards, responsive layouts, offline, cleanup, mocked Supabase and Turso creation, vault unlock and mobile touch passed",
+    "SQLite CRUD + schema changes, isolated tabs and close menu, restore, search, charts, cards, responsive layouts, offline, cleanup, mocked Turso creation, vault unlock and mobile touch passed",
   );
 } finally {
   await browser.close();

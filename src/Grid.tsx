@@ -21,20 +21,27 @@ import {
   Download,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
   ArrowDown,
   ArrowUp,
   Trash2,
   Check,
-  Rows3,
   SquareFunction,
-  GripVertical,
+  Kanban,
+  Settings2,
+  Ellipsis,
+  X,
 } from "lucide-react";
 import { Dialog, download } from "./main";
 import { prefs, key, type View } from "./store";
-import type { Adapter, Col, Row } from "./data";
-import { calculate, Cell, convert, format, icons, text } from "./fields";
-const Chart = lazy(() => import("./Chart"));
+import type { Adapter, Col, Row, Mutation } from "./data";
+import { field, type Change, type Field } from "./schema";
+import { convert, format, icons, text } from "./fields";
+import { FilterEditor, summary, options } from "./Filters";
+import { Cards, CardSettings } from "./Cards";
+import Sheet from "./Sheet";
+const Dashboard = lazy(() => import("./Chart"));
+const modes = ["表格", "卡片", "看板", "图表"];
+const symbols = [Table2, PanelsTopLeft, Kanban, ChartNoAxesCombined];
 type Props = {
   db: Adapter;
   id: string;
@@ -42,63 +49,88 @@ type Props = {
   starred: boolean;
   toggleStar: () => void;
   saving: boolean;
-  setSaving: (v: boolean) => void;
-  toast: (v: string) => void;
+  setSaving: (b: boolean) => void;
+  toast: (m: string) => void;
+  initialEdit: boolean;
+  schema: (c: Change, patch?: View) => Promise<void>;
 };
-const status = "已完成,运输中,待付款,处理中,已取消";
-const modes = ["表格", "卡片", "图表"];
+const msg = (e: unknown) => (e instanceof Error ? e.message : "操作失败");
+function reverse(batch: Mutation[]) {
+  return batch.map(({ before, changes }) => ({
+    before: { ...before, ...changes },
+    changes: Object.fromEntries(
+      Object.keys(changes!).map((n) => [n, before![n]]),
+    ),
+  }));
+}
+function physical(t: string): Field["type"] {
+  if (["数字", "货币", "进度", "百分比"].includes(t)) return "REAL";
+  if (t === "复选框") return "BOOLEAN";
+  if (t === "评分") return "INTEGER";
+  if (t === "日期") return "DATE";
+  if (t === "时间戳") return "DATETIME";
+  return "TEXT";
+}
 export default function Grid({
   db,
-  id,
   table,
+  id,
   starred,
   toggleStar,
   saving,
   setSaving,
   toast,
+  initialEdit,
+  schema,
 }: Props) {
   const k = key(id, table);
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
   const [cols, setCols] = useState<Col[]>([]),
-    [v, setView] = useState<View>({}),
+    [views, setViews] = useState<View[]>([]),
+    [index, setIndex] = useState(0),
     [rows, setRows] = useState<Row[]>([]),
     [count, setCount] = useState(0),
     [page, setPage] = useState(0),
     [q, setQ] = useState(""),
     [search, setSearch] = useState(""),
-    [edit, setEdit] = useState(false),
+    [edit, setEdit] = useState(initialEdit),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [modal, setModal] = useState(""),
-    [row, setRow] = useState<Row | null>(null),
-    [field, setField] = useState<Col>(),
+    [row, setRow] = useState<Row>(),
+    [col, setCol] = useState<Col>(),
     [revision, setRevision] = useState(0),
     [selected, setSelected] = useState<number[]>([]),
     [saveError, setSaveError] = useState(""),
-    [inline, setInline] = useState(""),
-    [draft, setDraft] = useState(""),
-    [pie, setPie] = useState(false);
-  const drag = useRef(""),
-    lock = useRef(false),
+    [target, setTarget] = useState(0),
+    [choice, setChoice] = useState("文本");
+  const lock = useRef(false),
     scroll = useRef<HTMLDivElement>(null),
-    restore = useRef<{ x: number; y: number }>(),
-    scrollTimer = useRef<number>();
-  const size = v.size || 20,
+    position = useRef<{ x: number; y: number }>(),
+    timer = useRef<number>(),
+    past = useRef<Mutation[][]>([]),
+    future = useRef<Mutation[][]>([]),
+    drag = useRef(""),
+    preferred = useRef<string>();
+  const v = views[index] || {},
     mode = v.mode || "表格",
-    pages = Math.max(1, Math.ceil(count / size)),
-    writable = cols.some((c) => c.pk);
-  const type = (c: Col) => v.formats?.[c.name] || format(c);
+    size = v.size || 20,
+    pages = Math.max(1, Math.ceil(count / size));
+  const writable = cols.some((c) => c.pk),
+    type = (c: Col) => v.formats?.[c.name] || format(c);
   const names = cols.map((c) => c.name);
-  const all = [
+  const sorted = [
     ...(v.order || []).filter((n) => names.includes(n)),
     ...names.filter((n) => !v.order?.includes(n)),
   ].map((n) => cols.find((c) => c.name === n)!);
-  const shown = all.filter((c) => !v.hidden?.includes(c.name));
-  const values = (c: Col) => [
+  const shown = sorted.filter((c) => !v.hidden?.includes(c.name));
+  const group =
+    cols.find((c) => type(c) === "单选")?.name || shown[0]?.name || "";
+  const writeableGroup = v.cards?.group || (mode === "看板" ? group : "");
+  const list = (c: Col) => [
     ...new Set(
       [
-        ...(v.options?.[c.name] || (c.name === "订单状态" ? status : "")).split(
-          /[,，]/,
-        ),
+        ...(v.options?.[c.name] || "").split(/[,，]/),
         ...rows.map((r) => text(r[c.name])),
       ].filter(Boolean),
     ),
@@ -108,77 +140,117 @@ export default function Grid({
     Promise.all([db.columns(table), prefs.get(k), prefs.get(k + ":scroll")])
       .then(([c, p, pos]) => {
         if (!alive) return;
-        if (!c.length) throw Error("无法获取列信息，请检查表结构与权限");
-        const view = p?.view || {};
-        if (!c.some((x) => x.name === view.sort)) delete view.sort;
-        if (!c.some((x) => x.name === view.filter)) delete view.filter;
-        if (c.every((x) => view.hidden?.includes(x.name))) view.hidden = [];
-        if (pos) {
-          setPage(pos.page);
-          restore.current = pos;
+        if (!c.length) throw Error("无法读取字段");
+        const legacy = p?.view || {};
+        const initial: View[] =
+          p?.views ||
+          modes.map((m) => ({
+            ...legacy,
+            mode: m,
+            name: m,
+            rules:
+              legacy.filter && legacy.value
+                ? {
+                    items: [
+                      { op: "等于", field: legacy.filter, a: legacy.value },
+                    ],
+                  }
+                : undefined,
+          }));
+        for (const view of initial) {
+          if (!view.hidden && c.length > 1)
+            view.hidden = c
+              .filter((x) => x.pk && x.name === "_id")
+              .map((x) => x.name);
+          if (c.every((x) => view.hidden?.includes(x.name))) view.hidden = [];
+          if (!c.some((x) => x.name === view.sort)) view.sort = "";
         }
-        setView(view);
+        preferred.current = p?.preferred;
+        const i = initial.findIndex(
+          (x) => x.name === (p?.preferred || p?.active || legacy.mode),
+        );
+        if (pos && (!pos.view || pos.view === initial[i]?.name)) {
+          setPage(pos.page);
+          position.current = pos;
+        }
+        setIndex(Math.max(0, i));
+        setViews(initial);
         setCols(c);
       })
       .catch((e) => {
         if (alive) {
+          setError(msg(e));
           setLoading(false);
-          setError(e.message);
         }
       });
     return () => {
       alive = false;
+      clearTimeout(timer.current);
     };
   }, []);
+  function persist(items: View[], i: number) {
+    setViews(items);
+    setIndex(i);
+    return prefs
+      .put({
+        id: k,
+        views: items,
+        active: items[i].name,
+        preferred: preferred.current,
+      })
+      .catch(() => toast("保存视图失败，请检查本机空间"));
+  }
   function update(part: View) {
-    const view = { ...v, ...part };
-    setView(view);
-    prefs.put({ id: k, view }).catch(() => toast("本地配置保存失败"));
-    if (["size", "sort", "filter", "value", "desc"].some((n) => n in part))
-      setPage(0);
+    if (["rules", "size", "sort", "desc"].some((n) => n in part)) setPage(0);
+    return persist(
+      views.map((x, i) => (i === index ? { ...x, ...part } : x)),
+      index,
+    );
+  }
+  function choose(items: View[], i: number) {
+    if (saving) return;
+    setQ("");
+    setSearch("");
+    setPage(0);
+    setSelected([]);
+    setModal("");
+    if (scroll.current) scroll.current.scrollTo(0, 0);
+    persist(items, i);
   }
   useEffect(() => {
     if (q.trim() === search) return;
     const t = setTimeout(() => {
       setSearch(q.trim());
       setPage(0);
-    }, 240);
+    }, 250);
     return () => clearTimeout(t);
   }, [q, search]);
   useEffect(() => {
     if (!cols.length) return;
     let live = true;
-    clearTimeout(scrollTimer.current);
-    if (!search && !restore.current) {
-      const position = {
-        id: k + ":scroll",
-        page,
-        x: scroll.current?.scrollLeft || 0,
-        y: 0,
-      };
-      prefs.put(position).catch(() => toast("滚动位置保存失败"));
-    }
     setLoading(true);
     setError("");
     setSelected([]);
-    setInline("");
+    clearTimeout(timer.current);
+    if (!search && !position.current)
+      prefs.put({ id: k + ":scroll", view: v.name, page, x: 0, y: 0 });
     db.read(table, cols, v, page, search)
       .then((r) => {
         if (!live) return;
-        setCount(r.count);
         setRows(r.rows);
+        setCount(r.count);
         setLoading(false);
         if (page && page * size >= r.count)
           setPage(Math.max(0, Math.ceil(r.count / size) - 1));
-        const pos = restore.current;
-        restore.current = undefined;
-        if (pos)
-          requestAnimationFrame(() => scroll.current?.scrollTo(pos.x, pos.y));
-        else if (scroll.current) scroll.current.scrollTop = 0;
+        const pos = position.current;
+        position.current = undefined;
+        requestAnimationFrame(() => {
+          if (live) scroll.current?.scrollTo(pos?.x || 0, pos?.y || 0);
+        });
       })
       .catch((e) => {
         if (live) {
-          setError(e.message);
+          setError(msg(e));
           setRows([]);
           setCount(0);
           setLoading(false);
@@ -187,68 +259,77 @@ export default function Grid({
     return () => {
       live = false;
     };
-  }, [cols, page, size, search, v.filter, v.value, v.sort, v.desc, revision]);
-  function show(m: string, c?: Col, r: Row | null = null) {
-    setField(c);
+  }, [cols, index, page, size, search, v.rules, v.sort, v.desc, revision]);
+  function open(m: string, c?: Col, r?: Row) {
+    if (saving) return;
+    setModal(m);
+    setCol(c);
     setRow(r);
     setSaveError("");
-    setModal(m);
+    setChoice(c ? type(c) : "文本");
   }
   const close = () => {
     if (!saving) setModal("");
   };
-  const move = (a: string, b: string) => {
-    const order = all.map((x) => x.name),
-      i = order.indexOf(a),
-      j = order.indexOf(b);
-    if (i < 0 || j < 0) return;
-    order.splice(i, 1);
-    order.splice(j, 0, a);
-    update({ order });
-  };
-  async function save(before: Row | null, changes: Row | null) {
-    if (!edit || lock.current) return;
+  async function save(batch: Mutation[], history = "") {
+    if (lock.current || !writable || !edit || loading || !batch.length)
+      return false;
     lock.current = true;
     setSaving(true);
     setSaveError("");
     try {
-      await db.save(table, cols, before, changes);
+      await db.save(table, cols, batch);
+      if (history === "undo") {
+        future.current.push(past.current.pop()!);
+      } else if (history === "redo") {
+        past.current.push(future.current.pop()!);
+      } else {
+        future.current = [];
+        if (batch.every((m) => m.before && m.changes)) {
+          past.current.push(
+            batch.map(({ before, changes }) => ({
+              changes,
+              before: Object.fromEntries(
+                cols
+                  .filter((c) => c.pk || Object.hasOwn(changes!, c.name))
+                  .map((c) => [c.name, before![c.name]]),
+              ),
+            })),
+          );
+          if (past.current.length > 50) past.current.shift();
+        } else past.current = [];
+      }
       if (scroll.current)
-        restore.current = {
+        position.current = {
           x: scroll.current.scrollLeft,
           y: scroll.current.scrollTop,
         };
-      setInline("");
       setModal("");
-      setRevision((i) => i + 1);
-      toast(changes ? "更改已保存" : "记录已删除");
+      setRevision((n) => n + 1);
+      toast(
+        history
+          ? history === "undo"
+            ? "已撤销"
+            : "已重做"
+          : batch[0].changes
+            ? "更改已保存"
+            : "记录已删除",
+      );
+      return true;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "写入失败";
-      if (modal) setSaveError(msg);
-      else toast(msg);
+      if (modal) setSaveError(msg(e));
+      else toast(msg(e));
+      return false;
     } finally {
       lock.current = false;
       setSaving(false);
     }
   }
-  const parse = (s: string, c: Col) => {
-    const value = convert(s, c, type(c));
-    return db && c.type === "jsonb" && typeof value === "string"
-      ? JSON.parse(value)
-      : value;
-  };
-  function commit(c: Col, r: Row, s: string) {
-    if (s === text(r[c.name])) {
-      setInline("");
-      return;
-    }
-    try {
-      save(r, { [c.name]: parse(s, c) });
-    } catch (e) {
-      toast((e as Error).message);
-    }
+  function undo(redo: boolean) {
+    const batch = (redo ? future : past).current.at(-1);
+    if (batch) void save(redo ? batch : reverse(batch), redo ? "redo" : "undo");
   }
-  function saveRecord(e: FormEvent<HTMLFormElement>) {
+  function record(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget),
       entries = [];
@@ -257,12 +338,12 @@ export default function Grid({
         const s = f.get(String(i));
         if (typeof s !== "string" || (row ? s === text(row[c.name]) : !s))
           continue;
-        entries.push([c.name, parse(s, c)]);
+        entries.push([c.name, convert(s, c, type(c))]);
       }
       if (!entries.length) throw Error("请填写或修改记录");
-      save(row, Object.fromEntries(entries));
+      save([{ before: row || null, changes: Object.fromEntries(entries) }]);
     } catch (e) {
-      setSaveError((e as Error).message);
+      setSaveError(msg(e));
     }
   }
   function exportPage() {
@@ -276,7 +357,7 @@ export default function Grid({
         values
           .map(
             (s) =>
-              `"${(/^[\s]*[=+@-]/.test(s) ? "'" : "") + s.replaceAll('"', '""')}"`,
+              `"${(/^\s*[=+@-]/.test(s) ? "'" : "") + s.replaceAll('"', '""')}"`,
           )
           .join(","),
       )
@@ -286,34 +367,81 @@ export default function Grid({
       table + ".csv",
     );
   }
-  const numberFields = cols.filter((c) => ["货币", "数字"].includes(type(c)));
-  const group =
-    v.chart || cols.find((c) => type(c) === "单选")?.name || cols[0]?.name;
-  const controls = (items: string[]) =>
-    items.map((n) => (
-      <option key={n} value={n}>
-        {n}
-      </option>
-    ));
-  const width = (c: Col) =>
-    v.width?.[c.name] ||
-    (
-      {
-        商品名称: 172,
-        订单编号: 136,
-        客户姓名: 136,
-        订单状态: 130,
-        订单金额: 144,
-        下单日期: 150,
-        支付方式: 135,
-      } as Record<string, number>
-    )[c.name] ||
-    156;
-  const immutable = (c: Col, r: Row) =>
-    c.pk ||
-    r[c.name] instanceof Uint8Array ||
-    typeof r[c.name] === "boolean" ||
-    (typeof r[c.name] === "object" && r[c.name] != null);
+  function reorder(a: string, b: string) {
+    const order = sorted.map((x) => x.name),
+      i = order.indexOf(a),
+      j = order.indexOf(b);
+    if (i < 0 || j < 0) return;
+    order.splice(j, 0, ...order.splice(i, 1));
+    update({ order });
+  }
+  function viewSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget),
+      name = String(f.get("name")).trim(),
+      m = String(f.get("mode"));
+    if (
+      !name ||
+      views.some(
+        (x, i) => x.name === name && (modal === "新建视图" || i !== target),
+      )
+    ) {
+      setSaveError("视图名称不能为空或重复");
+      return;
+    }
+    if (modal === "新建视图") {
+      const base = {
+        formats: v.formats,
+        options: v.options,
+        hidden: v.hidden,
+        rules: f.has("inherit") ? v.rules : undefined,
+        sort: f.has("inherit") ? v.sort : undefined,
+        desc: f.has("inherit") ? v.desc : undefined,
+      };
+      choose([...views, { ...base, name, mode: m }], views.length);
+    } else {
+      if (preferred.current === views[target].name) preferred.current = name;
+      choose(
+        views.map((x, i) => (i === target ? { ...x, name } : x)),
+        target,
+      );
+    }
+  }
+  async function configure(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget),
+      name = String(f.get("name")).trim();
+    if (!name) {
+      setSaveError("请输入字段名称");
+      return;
+    }
+    const patch = {
+      formats: { ...v.formats, [name]: choice },
+      options: { ...v.options, [name]: String(f.get("options") || "") },
+      width: { ...v.width, [name]: Number(f.get("width")) },
+    };
+    try {
+      if (!col || col.name !== name) {
+        if (!edit) throw Error("请先切换到编辑模式");
+        if (names.includes(name)) throw Error("已存在同名字段");
+        const change: Change = col
+          ? { action: "renameColumn", column: col.name, table, name }
+          : {
+              action: "add",
+              table,
+              field: { ...field(name), type: physical(choice) },
+            };
+        await persist(views, index);
+        await schema(change, patch);
+      } else await update(patch);
+      close();
+    } catch (e) {
+      setSaveError(msg(e));
+    }
+  }
+  const board = mode === "看板",
+    cards = mode === "卡片" || board;
+  const filter = summary(v.rules);
   return (
     <>
       <div className="heading">
@@ -329,10 +457,7 @@ export default function Grid({
               disabled={saving || (!!i && !writable)}
               title={i && !writable ? "缺少可靠主键，仅预览" : x}
               className={edit === !!i ? "on" : ""}
-              onClick={() => {
-                setEdit(!!i);
-                setInline("");
-              }}
+              onClick={() => setEdit(!!i)}
             >
               {i ? <Pencil /> : <Eye />}
               {x}
@@ -346,7 +471,7 @@ export default function Grid({
           onClick={() => {
             if (edit || confirm("切换到编辑模式并新增记录？")) {
               setEdit(true);
-              show("新增记录");
+              open("新增记录");
             }
           }}
         >
@@ -356,61 +481,136 @@ export default function Grid({
       </div>
       <div className="toolbar">
         <nav>
-          {modes.map((m, i) => (
-            <button
-              key={m}
-              aria-label={m}
-              className={mode === m ? "chosen" : ""}
-              onClick={() => update({ mode: m })}
-            >
-              {[<Table2 />, <PanelsTopLeft />, <ChartNoAxesCombined />][i]}
-              <span>{m}</span>
-            </button>
-          ))}
+          {views.map((x, i) => {
+            const Icon = symbols[modes.indexOf(x.mode || "表格")] || Table2;
+            return (
+              <button
+                key={x.name}
+                draggable
+                onDragStart={() => (drag.current = String(i))}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (!drag.current) return;
+                  const items = [...views];
+                  items.splice(i, 0, ...items.splice(+drag.current, 1));
+                  choose(items, items.indexOf(v));
+                  drag.current = "";
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setTarget(i);
+                  open("管理视图");
+                }}
+                aria-label={x.name}
+                className={index === i ? "chosen" : ""}
+                onClick={() => choose(views, i)}
+              >
+                <Icon />
+                {x.name}
+              </button>
+            );
+          })}
         </nav>
-        <div className="spacer" />
-        {mode !== "图表" && (
-          <label className="search">
-            <Search />
-            <input
-              type="search"
-              placeholder="搜索记录…"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-          </label>
-        )}
-        {["筛选", "排序", "字段"].map((x, i) => (
-          <button
-            key={x}
-            className={
-              "tool " +
-              ((i === 0 && v.value) || (i === 1 && v.sort) ? "teal" : "")
-            }
-            aria-label={x}
-            onClick={() => show(x)}
-          >
-            {[<ListFilter />, <ArrowUpDown />, <Columns3 />][i]}
-            <span>{x}</span>
-          </button>
-        ))}
         <button
           className="tool"
-          disabled={!rows.length}
-          title="导出本页或选中行 CSV"
-          aria-label="导出 CSV"
-          onClick={exportPage}
+          aria-label="新建视图"
+          onClick={() => open("新建视图")}
         >
-          <Download />
+          <Plus />
         </button>
-      </div>
-      {v.filter && v.value && (
         <button
-          className="filter"
-          onClick={() => update({ filter: "", value: "" })}
+          className="tool"
+          aria-label="管理视图"
+          onClick={() => {
+            setTarget(index);
+            open("管理视图");
+          }}
         >
-          {v.filter} = {v.value}　×
+          <Ellipsis />
         </button>
+        <div className="spacer" />
+        <label className="search">
+          <Search />
+          <input
+            type="search"
+            placeholder="搜索记录…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </label>
+        {cards && (
+          <button
+            className="tool"
+            aria-label="卡片设置"
+            onClick={() => open("卡片设置")}
+          >
+            <Settings2 />
+            <span>卡片设置</span>
+          </button>
+        )}
+        {["筛选", "排序", "字段"].map((x, i) =>
+          mode === "图表" && i > 0 ? null : (
+            <button
+              key={x}
+              className={
+                "tool " +
+                ((i === 0 && filter) || (i === 1 && v.sort) ? "teal" : "")
+              }
+              aria-label={x}
+              onClick={() => open(x)}
+            >
+              {[ListFilter, ArrowUpDown, Columns3].map((Icon, j) =>
+                i === j ? <Icon key={j} /> : null,
+              )}
+              <span>{x}</span>
+            </button>
+          ),
+        )}
+        {mode !== "图表" && (
+          <button
+            className="tool"
+            disabled={!rows.length}
+            title="导出本页或选中行 CSV"
+            aria-label="导出 CSV"
+            onClick={exportPage}
+          >
+            <Download />
+          </button>
+        )}
+      </div>
+      {filter && (
+        <div className="filterline">
+          {v.rules?.items.map((item, i) => {
+            const label = summary({ items: [item] });
+            return (
+              label && (
+                <span key={i} style={{ display: "flex", alignItems: "center" }}>
+                  {i > 0 && (v.rules?.any ? "或" : "且")}
+                  <button onClick={() => open("筛选")}>{label}</button>
+                  <button
+                    aria-label={"移除 " + label}
+                    onClick={() =>
+                      update({
+                        rules: {
+                          ...v.rules,
+                          items: v.rules!.items.filter((_, j) => j !== i),
+                        },
+                      })
+                    }
+                  >
+                    <X />
+                  </button>
+                </span>
+              )
+            );
+          })}
+          <button
+            aria-label="清除筛选"
+            onClick={() => update({ rules: undefined })}
+          >
+            清除全部
+          </button>
+        </div>
       )}
       {error && (
         <div role="alert" className="error">
@@ -423,257 +623,79 @@ export default function Grid({
         onScroll={(e) => {
           if (search || q || loading) return;
           const { scrollLeft: x, scrollTop: y } = e.currentTarget;
-          clearTimeout(scrollTimer.current);
-          scrollTimer.current = window.setTimeout(
-            () => prefs.put({ id: k + ":scroll", page, x, y }),
+          clearTimeout(timer.current);
+          timer.current = window.setTimeout(
+            () => prefs.put({ id: k + ":scroll", view: v.name, page, x, y }),
             200,
           );
         }}
       >
-        {mode === "表格" && (
-          <table
-            style={{
-              width:
-                54 +
-                shown.reduce((a, c) => a + width(c), 0) +
-                (v.formula ? 150 : 0) +
-                46,
+        {mode === "表格" && cols.length > 0 && (
+          <Sheet
+            key={index + ":" + search}
+            {...{
+              bar,
+              rows,
+              v,
+              page,
+              selected,
+              setSelected,
+              type,
+              update,
+              open,
+              save,
+              toast,
+              undo,
             }}
-          >
-            <colgroup>
-              <col style={{ width: 54 }} />
-              {shown.map((c) => (
-                <col key={c.name} style={{ width: width(c) }} />
-              ))}
-              {v.formula && <col style={{ width: 150 }} />}
-              <col style={{ width: 46 }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>
-                  <input
-                    type="checkbox"
-                    aria-label="全选本页"
-                    checked={!!rows.length && selected.length === rows.length}
-                    onChange={(e) =>
-                      setSelected(e.target.checked ? rows.map((_, i) => i) : [])
-                    }
-                  />
-                </th>
-                {shown.map((c) => {
-                  const n = c.name,
-                    Icon = icons[type(c)];
-                  return (
-                    <th
-                      key={n}
-                      draggable
-                      onDragStart={() => (drag.current = n)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => move(drag.current, n)}
-                    >
-                      <button onClick={() => show("字段格式", c)}>
-                        <Icon />
-                        <strong>{n}</strong>
-                        {v.sort === n ? (
-                          v.desc ? (
-                            <ArrowDown />
-                          ) : (
-                            <ArrowUp />
-                          )
-                        ) : (
-                          <ChevronDown />
-                        )}
-                      </button>
-                      <span
-                        className="resize"
-                        draggable
-                        onDragStart={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                        }}
-                        onPointerDown={(e) => {
-                          e.currentTarget.setPointerCapture(e.pointerId);
-                          const x = e.clientX,
-                            w = width(c),
-                            handle = e.currentTarget;
-                          handle.onpointermove = (p) =>
-                            update({
-                              width: {
-                                ...v.width,
-                                [n]: Math.max(
-                                  94,
-                                  Math.min(600, w + p.clientX - x),
-                                ),
-                              },
-                            });
-                          handle.onlostpointercapture = () =>
-                            (handle.onpointermove = null);
-                        }}
-                      />
-                    </th>
-                  );
-                })}
-                {v.formula && (
-                  <th>
-                    <button onClick={() => show("公式")}>
-                      <SquareFunction />
-                      公式
-                    </button>
-                  </th>
-                )}
-                <th>
-                  <button aria-label="本地公式" onClick={() => show("公式")}>
-                    <Plus />
-                  </button>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={i} className={selected.includes(i) ? "selected" : ""}>
-                  <td>
-                    <input
-                      aria-label={"选择第 " + (i + 1) + " 行"}
-                      type="checkbox"
-                      checked={selected.includes(i)}
-                      onChange={(e) =>
-                        setSelected(
-                          e.target.checked
-                            ? [...selected, i]
-                            : selected.filter((j) => j !== i),
-                        )
-                      }
-                    />
-                  </td>
-                  {shown.map((c) => {
-                    const n = c.name,
-                      cell = i + ":" + n,
-                      s = text(r[n]),
-                      t = type(c);
-                    function start() {
-                      if (!edit || immutable(c, r)) {
-                        show(edit ? "编辑记录" : "记录详情", undefined, r);
-                        return;
-                      }
-                      setInline(cell);
-                      setDraft(s);
-                    }
-                    return (
-                      <td
-                        key={n}
-                        title={s}
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && e.target === e.currentTarget)
-                            start();
-                        }}
-                        onDoubleClick={start}
-                        onClick={() => {
-                          if (matchMedia("(pointer: coarse)").matches)
-                            show(edit ? "编辑记录" : "记录详情", undefined, r);
-                        }}
-                      >
-                        {inline === cell && edit ? (
-                          t === "单选" ? (
-                            <select
-                              autoFocus
-                              value={draft}
-                              onChange={(e) => commit(c, r, e.target.value)}
-                              onBlur={() => setInline("")}
-                            >
-                              {controls(values(c))}
-                            </select>
-                          ) : (
-                            <input
-                              autoFocus
-                              value={draft}
-                              onFocus={(e) => e.target.select()}
-                              onChange={(e) => setDraft(e.target.value)}
-                              onBlur={() => commit(c, r, draft)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") e.currentTarget.blur();
-                                if (e.key === "Escape") setInline("");
-                              }}
-                            />
-                          )
-                        ) : (
-                          <Cell name={n} type={t} value={r[n]} />
-                        )}
-                      </td>
-                    );
-                  })}
-                  {v.formula && <td>{calculate(v.formula, r)}</td>}
-                  <td>
-                    <button
-                      aria-label="记录详情"
-                      onClick={() =>
-                        show(edit ? "编辑记录" : "记录详情", undefined, r)
-                      }
-                    >
-                      <ChevronRight />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            cols={shown}
+            edit={edit && writable}
+            last={page === pages - 1 && !error}
+            busy={saving || loading}
+            back={!!past.current.length}
+            forward={!!future.current.length}
+          />
         )}
-        {mode === "卡片" && (
-          <div className="cards">
-            {rows.map((r, i) => (
-              <button
-                key={i}
-                onClick={() =>
-                  show(edit ? "编辑记录" : "记录详情", undefined, r)
-                }
-              >
-                {shown.map((c) => (
-                  <div key={c.name}>
-                    <small>{c.name}</small>
-                    <Cell name={c.name} type={type(c)} value={r[c.name]} />
-                  </div>
-                ))}
-              </button>
-            ))}
-          </div>
+        {cards && (
+          <Cards
+            cfg={v.cards || {}}
+            {...{ board, rows, type }}
+            cols={shown}
+            group={writeableGroup}
+            open={(r) => open(edit ? "编辑记录" : "记录详情", undefined, r)}
+            move={
+              board &&
+              edit &&
+              cols.some((c) => c.name === writeableGroup && !c.pk)
+                ? (r, val) =>
+                    save([{ before: r, changes: { [writeableGroup]: val } }])
+                : undefined
+            }
+          />
         )}
         {mode === "图表" && cols.length > 0 && (
-          <div className="charts">
-            <div className="chartbar">
-              <b>当前页 · {rows.length} 条记录</b>
-              <select
-                value={group}
-                onChange={(e) => update({ chart: e.target.value })}
-              >
-                {controls(names)}
-              </select>
-              <select
-                value={v.metric || ""}
-                onChange={(e) => update({ metric: e.target.value })}
-              >
-                <option value="">记录数</option>
-                {numberFields.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}求和
-                  </option>
-                ))}
-              </select>
-              <button className="outline" onClick={() => setPie(!pie)}>
-                {pie ? "切换柱状图" : "切换环形图"}
-              </button>
-            </div>
-            <Suspense fallback="加载图表…">
-              <Chart
-                rows={rows}
-                field={group}
-                metric={v.metric || ""}
-                pie={pie}
-              />
-            </Suspense>
-          </div>
+          <Suspense fallback="正在加载图表…">
+            <Dashboard
+              source={{
+                db,
+                table,
+                cols,
+                v,
+                search,
+                revision,
+                rows,
+                selected,
+                setSelected,
+              }}
+              group={v.chart || group}
+              update={update}
+            />
+          </Suspense>
         )}
-        {!loading && !rows.length && <div className="empty">暂无匹配记录</div>}
+        {!loading && !rows.length && mode !== "图表" && (
+          <div className="empty">暂无匹配记录</div>
+        )}
       </div>
+      <div ref={setBar} className="selectionbar" />
       <footer>
         <span>
           {selected.length
@@ -690,41 +712,186 @@ export default function Grid({
                 : "只读预览"}
         </span>
         <div className="spacer" />
-        <select
-          aria-label="每页条数"
-          value={size}
-          onChange={(e) => update({ size: +e.target.value })}
-        >
-          {[10, 20, 50, 100, 200].map((n) => (
-            <option value={n} key={n}>
-              {n} 条 / 页
-            </option>
-          ))}
-        </select>
-        <button
-          disabled={!page || saving}
-          aria-label="上一页"
-          onClick={() => setPage(page - 1)}
-        >
-          <ChevronLeft />
-        </button>
-        <span>
-          {page + 1} / {pages}
-        </span>
-        <button
-          disabled={page >= pages - 1 || saving}
-          aria-label="下一页"
-          onClick={() => setPage(page + 1)}
-        >
-          <ChevronRight />
-        </button>
+        {(mode !== "图表" ||
+          v.panels?.some(
+            (p) => p.scope === "当前页" || p.scope === "勾选记录",
+          )) && (
+          <>
+            <select
+              aria-label="每页条数"
+              value={size}
+              onChange={(e) => update({ size: +e.target.value })}
+            >
+              {[10, 20, 50, 100, 200].map((n) => (
+                <option value={n} key={n}>
+                  {n} 条 / 页
+                </option>
+              ))}
+            </select>
+            <button
+              disabled={!page || saving}
+              aria-label="上一页"
+              onClick={() => setPage(page - 1)}
+            >
+              <ChevronLeft />
+            </button>
+            <span>
+              {page + 1} / {pages}
+            </span>
+            <button
+              disabled={page >= pages - 1 || saving}
+              aria-label="下一页"
+              onClick={() => setPage(page + 1)}
+            >
+              <ChevronRight />
+            </button>
+          </>
+        )}
       </footer>
       {modal && (
         <Dialog title={modal} close={close}>
+          {modal === "筛选" && (
+            <FilterEditor
+              names={names}
+              initial={v.rules}
+              apply={(rules) => {
+                update({ rules });
+                close();
+              }}
+            />
+          )}
+          {modal === "卡片设置" && (
+            <CardSettings
+              names={names}
+              config={v.cards || {}}
+              apply={(cards) => {
+                update({ cards });
+                close();
+              }}
+            />
+          )}
+          {(modal === "新建视图" || modal === "管理视图") && (
+            <form onSubmit={viewSubmit}>
+              <label>
+                视图名称
+                <input
+                  name="name"
+                  required
+                  defaultValue={modal === "管理视图" ? views[target]?.name : ""}
+                  autoFocus
+                />
+              </label>
+              {modal === "新建视图" ? (
+                <>
+                  <label>
+                    视图类型<select name="mode">{options(modes)}</select>
+                  </label>
+                  <label className="flag">
+                    <input type="checkbox" name="inherit" />
+                    沿用当前筛选和排序
+                  </label>
+                  <button className="primary">创建视图</button>
+                </>
+              ) : (
+                <>
+                  <button className="primary">重命名</button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      choose(
+                        [
+                          ...views,
+                          {
+                            ...structuredClone(views[target]),
+                            name:
+                              views[target].name +
+                              " 副本 " +
+                              Date.now().toString().slice(-4),
+                          },
+                        ],
+                        views.length,
+                      )
+                    }
+                  >
+                    复制视图
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      preferred.current =
+                        preferred.current === views[target].name
+                          ? undefined
+                          : views[target].name;
+                      choose(views, target);
+                    }}
+                  >
+                    {preferred.current === views[target].name
+                      ? "取消默认"
+                      : "设为默认视图"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={views.length === 1}
+                    className="danger"
+                    onClick={() => {
+                      if (confirm("仅删除本地视图，保留数据库记录？")) {
+                        if (preferred.current === views[target].name)
+                          preferred.current = undefined;
+                        choose(
+                          views.filter((_, i) => i !== target),
+                          0,
+                        );
+                      }
+                    }}
+                  >
+                    删除视图
+                  </button>
+                </>
+              )}
+            </form>
+          )}
+          {modal === "排序" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                update({
+                  sort: String(f.get("sort")),
+                  desc: f.get("desc") === "1",
+                });
+                close();
+              }}
+            >
+              <select name="sort" defaultValue={v.sort}>
+                {options(names)}
+              </select>
+              <select name="desc" defaultValue={+!!v.desc}>
+                <option value="0">升序</option>
+                <option value="1">降序</option>
+              </select>
+              <button className="primary">应用</button>
+              <button
+                type="button"
+                onClick={() => {
+                  update({ sort: "", desc: false });
+                  close();
+                }}
+              >
+                清除排序
+              </button>
+            </form>
+          )}
           {modal === "字段" && (
             <div className="stack">
-              {all.map((c, i) => (
-                <div className="stat" key={c.name}>
+              {sorted.map((c, i) => (
+                <div
+                  className="stat"
+                  key={c.name}
+                  draggable
+                  onDragStart={() => (drag.current = c.name)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => reorder(drag.current, c.name)}
+                >
                   <input
                     type="checkbox"
                     checked={shown.includes(c)}
@@ -737,26 +904,40 @@ export default function Grid({
                       })
                     }
                   />
-                  <button onClick={() => show("字段格式", c)}>{c.name}</button>
+                  <button onClick={() => open("字段设置", c)}>{c.name}</button>
                   <div className="spacer" />
                   <button
                     disabled={!i}
-                    onClick={() => move(c.name, all[i - 1].name)}
+                    onClick={() => reorder(c.name, sorted[i - 1].name)}
                   >
                     <ArrowUp />
                   </button>
                   <button
-                    disabled={i === all.length - 1}
-                    onClick={() => move(c.name, all[i + 1].name)}
+                    disabled={i === sorted.length - 1}
+                    onClick={() => reorder(c.name, sorted[i + 1].name)}
                   >
                     <ArrowDown />
                   </button>
                 </div>
               ))}
-              <button className="outline" onClick={() => show("公式")}>
+              <button className="outline" onClick={() => open("添加字段")}>
+                <Plus />
+                添加字段
+              </button>
+              <button className="outline" onClick={() => open("公式")}>
                 <SquareFunction />
                 本地公式
               </button>
+              <label>
+                行高
+                <input
+                  type="range"
+                  min="49"
+                  max="110"
+                  value={v.height || 49}
+                  onChange={(e) => update({ height: +e.target.value })}
+                />
+              </label>
             </div>
           )}
           {modal === "公式" && (
@@ -777,9 +958,7 @@ export default function Grid({
                   maxLength={200}
                   name="formula"
                   defaultValue={v.formula}
-                  placeholder={
-                    "{" + (numberFields[0]?.name || "字段") + "} * 0.9"
-                  }
+                  placeholder="{单价} * {数量}"
                 />
               </label>
               <p>
@@ -789,130 +968,138 @@ export default function Grid({
               <button className="primary">应用</button>
             </form>
           )}
-          {modal === "字段格式" && field && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget),
-                  n = field.name;
-                update({
-                  formats: { ...v.formats, [n]: String(f.get("format")) },
-                  options: { ...v.options, [n]: String(f.get("options")) },
-                  width: { ...v.width, [n]: Number(f.get("width")) },
-                });
-                close();
-              }}
-            >
-              <b>
-                {field.name} · {field.type} {field.pk ? "主键" : ""}
-              </b>
+          {(modal === "字段设置" || modal === "添加字段") && (
+            <form onSubmit={configure}>
+              {!edit && <p>切换至编辑模式后可增删或重命名字段。</p>}
               <label>
-                显示格式
-                <select name="format" defaultValue={type(field)}>
-                  {controls(Object.keys(icons))}
-                </select>
-              </label>
-              <label>
-                单选选项（逗号分隔）
+                字段名称
                 <input
-                  name="options"
-                  defaultValue={
-                    v.options?.[field.name] ||
-                    (field.name === "订单状态" ? status : "")
-                  }
+                  required
+                  name="name"
+                  autoFocus
+                  defaultValue={col?.name}
+                  readOnly={!edit}
                 />
               </label>
+              <label>
+                显示类型
+                <select
+                  value={choice}
+                  onChange={(e) => setChoice(e.target.value)}
+                >
+                  {options(Object.keys(icons))}
+                </select>
+              </label>
+              {["单选", "多选"].includes(choice) && (
+                <label>
+                  选项（逗号分隔）
+                  <input
+                    name="options"
+                    defaultValue={col ? v.options?.[col.name] || "" : ""}
+                  />
+                </label>
+              )}
               <label>
                 列宽
                 <input
-                  type="number"
                   name="width"
+                  type="number"
                   min={94}
-                  max={600}
-                  defaultValue={width(field)}
+                  max={640}
                   required
+                  defaultValue={col ? v.width?.[col.name] || 156 : 156}
                 />
               </label>
-              <button className="primary">保存本地格式</button>
-            </form>
-          )}
-          {(modal === "筛选" || modal === "排序") && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget),
-                  n = String(f.get("name"));
-                update(
-                  modal === "筛选"
-                    ? { filter: n, value: String(f.get("value")) }
-                    : { sort: n, desc: f.get("direction") === "desc" },
-                );
-                close();
-              }}
-            >
-              <label>
-                字段
-                <select
-                  name="name"
-                  defaultValue={modal === "筛选" ? v.filter : v.sort}
-                >
-                  {controls(names)}
-                </select>
-              </label>
-              {modal === "筛选" ? (
-                <label>
-                  等于
-                  <input name="value" defaultValue={v.value} required />
-                </label>
-              ) : (
-                <select name="direction" defaultValue={v.desc ? "desc" : "asc"}>
-                  <option value="asc">升序</option>
-                  <option value="desc">降序</option>
-                </select>
-              )}
-              <button className="primary">应用</button>
-              <button
-                type="button"
-                onClick={() => {
-                  update(
-                    modal === "筛选"
-                      ? { filter: "", value: "" }
-                      : { sort: "", desc: false },
-                  );
-                  close();
-                }}
-              >
-                清除{modal}
+              <button className="primary" disabled={saving || (!edit && !col)}>
+                {col ? "保存设置" : "添加字段"}
               </button>
+              {col && (
+                <>
+                  <div className="stat">
+                    {["升序", "降序"].map((x, i) => (
+                      <button
+                        type="button"
+                        key={x}
+                        onClick={() => {
+                          update({ sort: col.name, desc: !!i });
+                          close();
+                        }}
+                      >
+                        {x}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        update({
+                          frozen: v.frozen === col.name ? undefined : col.name,
+                        });
+                        close();
+                      }}
+                    >
+                      {v.frozen === col.name ? "取消冻结" : "冻结"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={shown.length < 2}
+                      onClick={() => {
+                        update({ hidden: [...(v.hidden || []), col.name] });
+                        close();
+                      }}
+                    >
+                      隐藏
+                    </button>
+                  </div>
+                  {edit && !col.pk && (
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => {
+                        if (
+                          prompt(
+                            `永久删除「${col.name}」及其数据，请输入字段名确认`,
+                          ) === col.name
+                        )
+                          schema({
+                            action: "dropColumn",
+                            table,
+                            column: col.name,
+                          }).catch((e) => setSaveError(msg(e)));
+                      }}
+                    >
+                      删除字段
+                    </button>
+                  )}
+                </>
+              )}
             </form>
           )}
           {(row || modal === "新增记录") && (
-            <form onSubmit={saveRecord}>
+            <form onSubmit={record}>
               {cols.map((c, i) => {
+                if (c.pk && c.name === "_id") return null;
                 const t = type(c),
                   s = text(row?.[c.name]),
                   props = {
                     name: String(i),
                     defaultValue: s,
-                    disabled: !edit || (!!row && immutable(c, row)),
+                    disabled:
+                      !edit ||
+                      (!!row && (c.pk || row[c.name] instanceof Uint8Array)),
                   };
                 return (
                   <label key={c.name}>
                     {c.name}
                     {c.pk ? " · 主键" : ""}
-                    {t === "单选" ? (
+                    {t === "单选" && list(c).length ? (
                       <select {...props}>
                         <option value="">请选择</option>
-                        {controls(values(c))}
+                        {options(list(c))}
                       </select>
+                    ) : t === "长文本" ? (
+                      <textarea {...props} />
                     ) : (
-                      <input
-                        {...props}
-                        type={t === "日期" ? "date" : "text"}
-                        placeholder={
-                          t === "时间戳" ? "YYYY-MM-DD HH:mm:ss" : ""
-                        }
-                      />
+                      <input {...props} type={t === "日期" ? "date" : "text"} />
                     )}
                   </label>
                 );
@@ -930,7 +1117,7 @@ export default function Grid({
                       disabled={saving}
                       onClick={() => {
                         if (confirm("确定从数据库中删除这条记录？"))
-                          save(row, null);
+                          save([{ before: row, changes: null }]);
                       }}
                     >
                       <Trash2 />
@@ -939,9 +1126,9 @@ export default function Grid({
                   )}
                 </>
               )}
-              {saveError && <div className="error">{saveError}</div>}
             </form>
           )}
+          {saveError && <div className="error">{saveError}</div>}
         </Dialog>
       )}
     </>

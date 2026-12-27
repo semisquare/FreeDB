@@ -16,7 +16,6 @@ import {
   Menu,
   X,
   LockKeyhole,
-  ShieldCheck,
   Trash2,
   Ellipsis,
   Cloud,
@@ -25,7 +24,6 @@ import {
   Check,
   Monitor,
   ChevronDown,
-  Info,
   Download,
   LoaderCircle,
 } from "lucide-react";
@@ -33,6 +31,7 @@ import { connect, endpoint, type Adapter } from "./data";
 import {
   files,
   adjustView,
+  type View,
   initialize,
   key,
   prefs,
@@ -45,10 +44,14 @@ import {
   type Source,
 } from "./store";
 import Grid from "./Grid";
+import { version } from "../package.json";
+import { field } from "./schema";
+import { available, obsolete } from "./store";
 import Tabs from "./Tabs";
 import Structure from "./Structure";
 import type { Change } from "./schema";
 import "./style.css";
+import "./workspace.css";
 export function Dialog({
   title,
   close,
@@ -125,6 +128,10 @@ function App() {
     timer = useRef<number>(),
     pendingTable = useRef<string>();
   const [blank, setBlank] = useState(false),
+    [actionTable, setActionTable] = useState(""),
+    [newSheet, setNewSheet] = useState(false),
+    [advanced, setAdvanced] = useState(false),
+    [oldCount, setOldCount] = useState(0),
     [tabs, setTabs] = useState<string[]>([]);
   const toast = (message: string) => {
     setNotice(message);
@@ -151,7 +158,11 @@ function App() {
     setModal(name);
     setError("");
     setSide(false);
-    if (name === "存储与设置") usage().then(setStorage);
+    setAdvanced(false);
+    if (name === "存储与设置") {
+      usage().then(setStorage);
+      obsolete().then((rows) => setOldCount(rows.length));
+    }
   };
   const close = () => {
     if (!busy) {
@@ -165,6 +176,7 @@ function App() {
       return;
     }
     setTable(t);
+    if (t !== table || s.id !== current?.id) setNewSheet(false);
     setFold(false);
     setSide(false);
     setError("");
@@ -212,13 +224,14 @@ function App() {
       if (next && s.kind !== "SQLite") await a.columns(next);
       if (fresh) {
         await sources.put(s);
-        setList(await sources.toArray());
+        setList(await available());
       }
       active.current?.close();
       active.current = a;
       setCurrent(s);
       setDb(a);
       choose(s, next, opened);
+      setNewSheet(!!create);
       setRefresh((r) => r + 1);
       setModal("");
     } catch (e) {
@@ -257,14 +270,9 @@ function App() {
       };
       if (kind === "SQLite") {
         if (blank) {
-          const fields = val("fields")
-            .split(/[,，]/)
-            .map((x) => x.trim())
-            .filter(Boolean);
-          if (!fields.length || fields.length > 50 || !val("table"))
-            throw Error("请提供表名及 1 到 50 个字段");
+          const fields = ["名称", "备注"];
           await open(s, undefined, true, undefined, {
-            name: val("table"),
+            name: val("table") || "未命名表格",
             fields,
           });
           return;
@@ -280,10 +288,6 @@ function App() {
         );
       } else {
         s.url = endpoint(kind, val("url"));
-        if (val("tables"))
-          s.tables = val("tables")
-            .split(/[,，]/)
-            .map((t) => t.trim());
         if (val("pass")) {
           if (val("pass").length < 8) throw Error("本地密码至少 8 位");
           s.vault = await seal(val("token"), val("pass"));
@@ -307,6 +311,7 @@ function App() {
     prefs.put({ id: "stars", items });
   }
   async function clearCache() {
+    setNewSheet(false);
     if ("caches" in window)
       for (const name of await caches.keys())
         if (
@@ -331,7 +336,7 @@ function App() {
     const items = stars.filter((k) => !k.startsWith(s.id + ":"));
     setStars(items);
     await prefs.put({ id: "stars", items });
-    const l = await sources.toArray();
+    const l = await available();
     setList(l);
     close();
     if (current?.id === s.id) {
@@ -342,7 +347,7 @@ function App() {
       if (l.length) await open(l[0]);
     }
   }
-  async function changeSchema(change: Change) {
+  async function changeSchema(change: Change, patch?: View) {
     if (!current || !db?.alter || saving || busy) return;
     setBusy(true);
     try {
@@ -352,25 +357,23 @@ function App() {
         items = tabs;
       if (change.action === "create") next = change.table;
       if (change.action === "drop" || change.action === "rename") {
+        const old = change.table;
         const replacement = change.action === "drop" ? "" : change.name;
-        items = tabs
-          .map((n) => (n === table ? replacement : n))
-          .filter(Boolean);
-        next = replacement || items[tabs.indexOf(table)] || items.at(-1) || "";
+        items = tabs.map((n) => (n === old ? replacement : n)).filter(Boolean);
+        next =
+          old !== table
+            ? table
+            : replacement || items[tabs.indexOf(old)] || items.at(-1) || "";
         const changed = stars
           .map((k) =>
-            k === key(id, table)
-              ? replacement
-                ? key(id, replacement)
-                : ""
-              : k,
+            k === key(id, old) ? (replacement ? key(id, replacement) : "") : k,
           )
           .filter(Boolean);
         setStars(changed);
         prefs
           .put({ id: "stars", items: changed })
           .catch(() => toast("收藏更新失败"));
-        await adjustView(id, table, replacement).catch(() =>
+        await adjustView(id, old, replacement).catch(() =>
           toast("本地视图更新失败"),
         );
       }
@@ -383,7 +386,24 @@ function App() {
           change.action === "renameColumn" ? change.name : undefined,
         ).catch(() => toast("本地视图更新失败"));
       }
+      if (
+        patch &&
+        (change.action === "add" || change.action === "renameColumn")
+      ) {
+        const entry = await prefs.get(key(id, table));
+        const view: View | undefined = entry?.views?.find(
+          (x: View) => x.name === entry.active,
+        );
+        if (view) {
+          const n = change.action === "add" ? change.field.name : change.name;
+          view.width = { ...view.width, [n]: patch.width![n] };
+          view.formats = { ...view.formats, [n]: patch.formats![n] };
+          view.options = { ...view.options, [n]: patch.options![n] };
+          await prefs.put(entry).catch(() => toast("显示格式保存失败"));
+        }
+      }
       choose(current, next, items);
+      setNewSheet(change.action === "create" || !!patch);
       setRefresh((n) => n + 1);
       setModal("");
       toast("数据库结构已更新");
@@ -397,9 +417,9 @@ function App() {
     ) : (
       <Cloud className="teal" />
     );
-  const label = kind === "Turso" ? "Database URL" : "Project URL";
-  const tokenLabel = (k: string) =>
-    k === "Turso" ? "Auth Token" : "Publishable Key / anon key";
+  let suggested = "未命名表格";
+  for (let i = 2; db?.tables.includes(suggested); i++)
+    suggested = "未命名表格 " + i;
   return (
     <div className={"app " + (side ? "side" : "")}>
       <div className="veil" onClick={() => setSide(false)} />
@@ -465,14 +485,18 @@ function App() {
                       新建数据表
                     </button>
                   )}
-                  {s.kind === "Supabase" && (
-                    <p className="hint">Data API 不支持表结构变更</p>
-                  )}
                   {db?.tables.map((t) => (
                     <button
                       key={t}
                       disabled={busy || saving}
                       onClick={() => choose(s, t)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        if (!busy && !saving) {
+                          setActionTable(t);
+                          show("表格操作");
+                        }
+                      }}
                       className={t === table ? "active" : ""}
                     >
                       <Table2 />
@@ -515,10 +539,9 @@ function App() {
             <Settings2 />
             存储与设置
           </button>
-          <button onClick={() => show("关于 FreeDB")}>
-            <ShieldCheck />
-            本地优先 <span className="tiny">v0.1.0</span>
-          </button>
+          <div className="tiny" style={{ padding: "6px 11px" }}>
+            v{version}
+          </div>
         </div>
       </aside>
       <main>
@@ -640,6 +663,8 @@ function App() {
             key={JSON.stringify([current.id, table, refresh])}
             {...{ table, db, saving, setSaving, toggleStar, toast }}
             id={current.id}
+            initialEdit={newSheet}
+            schema={changeSchema}
             starred={stars.includes(starKey!)}
           />
         ) : (
@@ -662,9 +687,181 @@ function App() {
       )}
       {modal && (
         <Dialog title={modal} close={close}>
+          {modal === "表格操作" && current && db && (
+            <div className="stack">
+              <b>
+                {current.name} / {actionTable}
+              </b>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  choose(current, actionTable);
+                  close();
+                }}
+              >
+                打开表格
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  const k = key(current.id, actionTable),
+                    items = stars.includes(k)
+                      ? stars.filter((n) => n !== k)
+                      : [...stars, k];
+                  setStars(items);
+                  prefs.put({ id: "stars", items });
+                  close();
+                }}
+              >
+                {stars.includes(key(current.id, actionTable))
+                  ? "取消收藏"
+                  : "添加到收藏"}
+              </button>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  const name = prompt(
+                    "复制所有记录、字段及主键；不复制索引、默认值、外键和其他约束。新表名称：",
+                    actionTable + " 副本",
+                  )?.trim();
+                  if (!name) return;
+                  try {
+                    setBusy(true);
+                    await db.copyTable(actionTable, name);
+                    choose(current, name);
+                    setModal("");
+                    toast("表格已复制");
+                  } catch (e) {
+                    setError(describe(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                复制表格
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  const name = prompt("新表名", actionTable)?.trim();
+                  if (name && name !== actionTable)
+                    changeSchema({
+                      action: "rename",
+                      table: actionTable,
+                      name,
+                    }).catch((e) => setError(describe(e)));
+                }}
+              >
+                重命名
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  choose(current, actionTable);
+                  show("管理表结构");
+                }}
+              >
+                高级设置
+              </button>
+              <button
+                disabled={busy}
+                className="danger"
+                onClick={async () => {
+                  if (
+                    prompt(
+                      `永久清空「${actionTable}」所有记录，可能影响关联表。输入表名确认：`,
+                    ) !== actionTable
+                  )
+                    return;
+                  try {
+                    setBusy(true);
+                    await db.clearTable(actionTable);
+                    choose(current, actionTable);
+                    setRefresh((n) => n + 1);
+                    setModal("");
+                    toast("已清空记录");
+                  } catch (e) {
+                    setError(describe(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                清空记录
+              </button>
+              <button
+                disabled={busy}
+                className="danger"
+                onClick={() => {
+                  if (
+                    prompt(
+                      `永久删除「${actionTable}」及全部记录，可能影响关联表。输入表名确认：`,
+                    ) === actionTable
+                  )
+                    changeSchema({ action: "drop", table: actionTable }).catch(
+                      (e) => setError(describe(e)),
+                    );
+                }}
+              >
+                删除表格
+              </button>
+            </div>
+          )}
           {current &&
             db &&
-            (modal === "新建数据表" || modal === "管理表结构") && (
+            (modal === "新建数据表" || modal === "管理表结构") &&
+            (modal === "新建数据表" && !advanced ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const name =
+                    String(new FormData(e.currentTarget).get("name")).trim() ||
+                    suggested;
+                  try {
+                    await changeSchema({
+                      action: "create",
+                      table: name,
+                      fields: [
+                        {
+                          ...field("_id"),
+                          primary: true,
+                          auto: true,
+                          type: "INTEGER",
+                        },
+                        field("名称"),
+                        field("备注"),
+                      ],
+                    });
+                  } catch (e) {
+                    setError(describe(e));
+                  }
+                }}
+              >
+                <label>
+                  表名
+                  <input
+                    autoFocus
+                    onFocus={(e) => e.target.select()}
+                    name="name"
+                    defaultValue={suggested}
+                  />
+                </label>
+                <p>先从「名称」和「备注」两列开始，之后可在表头随时增改。</p>
+                <button className="primary" disabled={busy}>
+                  创建表
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setAdvanced(true);
+                    setError("");
+                  }}
+                >
+                  高级设置
+                </button>
+              </form>
+            ) : (
               <Structure
                 db={db}
                 table={table}
@@ -673,7 +870,7 @@ function App() {
                 busy={busy}
                 apply={changeSchema}
               />
-            )}
+            ))}
           {(modal === "连接数据库" || modal === "解锁连接") && (
             <form
               onSubmit={(e) => {
@@ -685,14 +882,14 @@ function App() {
               {modal === "连接数据库" ? (
                 <>
                   <div className="providers">
-                    {(["Turso", "Supabase", "SQLite"] as const).map((k, i) => (
+                    {(["Turso", "SQLite"] as const).map((k, i) => (
                       <button
                         type="button"
                         key={k}
                         className={kind === k ? "active" : ""}
                         onClick={() => setKind(k)}
                       >
-                        {[<DatabaseZap />, <Cloud />, <HardDrive />][i]}
+                        {[<DatabaseZap />, <HardDrive />][i]}
                         {k}
                       </button>
                     ))}
@@ -723,15 +920,7 @@ function App() {
                         <>
                           <label>
                             表名
-                            <input required name="table" defaultValue="任务" />
-                          </label>
-                          <label>
-                            文本字段（自动添加自增 id）
-                            <input
-                              required
-                              name="fields"
-                              defaultValue="任务名称,任务状态,截止日期"
-                            />
+                            <input name="table" defaultValue="未命名表格" />
                           </label>
                         </>
                       ) : (
@@ -749,28 +938,15 @@ function App() {
                   ) : (
                     <div key={kind} className="stack">
                       <label>
-                        {label}
+                        Database URL
                         <input
                           required
                           name="url"
-                          placeholder={
-                            kind === "Turso"
-                              ? "libsql://example.turso.io"
-                              : "https://example.supabase.co"
-                          }
+                          placeholder="libsql://example.turso.io"
                         />
                       </label>
-                      {kind === "Supabase" && (
-                        <label>
-                          表名（可选）
-                          <input
-                            name="tables"
-                            placeholder="自动发现或用逗号分隔，仅支持公开授权表"
-                          />
-                        </label>
-                      )}
                       <label>
-                        {tokenLabel(kind)}
+                        Auth Token
                         <input
                           name="token"
                           type="password"
@@ -795,7 +971,7 @@ function App() {
                 target && (
                   <label>
                     {target.name} ·{" "}
-                    {target.vault ? "本地加密密码" : tokenLabel(target.kind)}
+                    {target.vault ? "本地加密密码" : "Auth Token"}
                     <input
                       type="password"
                       autoFocus
@@ -855,7 +1031,7 @@ function App() {
                   className="outline"
                   onClick={async () => {
                     await sources.update(target.id, { vault: undefined });
-                    setList(await sources.toArray());
+                    setList(await available());
                     close();
                     toast("已移除保存的凭证，刷新后需重新输入");
                   }}
@@ -891,21 +1067,28 @@ function App() {
                 <Trash2 />
                 清理缓存
               </button>
+              {!!oldCount && (
+                <button
+                  className="outline"
+                  onClick={async () => {
+                    if (
+                      !confirm(
+                        "移除已停用数据源的本地连接、凭证和视图？云端数据不会改变。",
+                      )
+                    )
+                      return;
+                    for (const s of await obsolete()) await removeSource(s.id);
+                    setOldCount(0);
+                    setStorage(await usage());
+                  }}
+                >
+                  清理已停用连接（{oldCount}）
+                </button>
+              )}
               <button className="outline" onClick={() => setDark(!dark)}>
                 {dark ? <Sun /> : <Moon />}切换到{dark ? "浅色" : "深色"}外观
               </button>
             </div>
-          )}
-          {modal === "关于 FreeDB" && (
-            <>
-              <p>
-                <Info /> FreeDB 0.1 · 静态数据库工作区
-              </p>
-              <p>
-                每个浏览器独立保存连接和视图。清除浏览器站点数据将删除本地数据库。请定期下载重要数据库。
-              </p>
-              <p>预览模式用于防止误操作。严格只读请使用数据库的只读凭证。</p>
-            </>
           )}
           {error && <div className="error">{error}</div>}
         </Dialog>

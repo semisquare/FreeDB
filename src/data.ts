@@ -1,34 +1,41 @@
 import wasm from "sql.js/dist/sql-wasm.wasm?url";
-import { files, tokens, type Source, type View } from "./store";
+import { files, tokens, type Source, type View, type Panel } from "./store";
 import { seed } from "./sample";
 import { statement, type Change } from "./schema";
+import { quote, where, aggregate } from "./query";
 export type Row = Record<string, any>;
 export type Col = { name: string; type: string; pk: boolean };
+export type Mutation = { before: Row | null; changes: Row | null };
+type Query = { sql: string; args: any[] };
 export type Adapter = {
-  alter?: (change: Change) => Promise<void>;
+  copyTable: (table: string, to: string) => Promise<void>;
+  clearTable: (table: string) => Promise<void>;
   tables: string[];
-  columns: (table: string) => Promise<Col[]>;
+  alter?: (change: Change) => Promise<void>;
+  columns: (t: string) => Promise<Col[]>;
   read: (
-    table: string,
+    t: string,
     c: Col[],
     v: View,
     page: number,
     search: string,
   ) => Promise<{ rows: Row[]; count: number }>;
-  save: (
-    table: string,
+  summarize: (
+    t: string,
     c: Col[],
-    before: Row | null,
-    changes: Row | null,
-  ) => Promise<void>;
+    v: View,
+    search: string,
+    p: Panel,
+    subset?: Row[],
+  ) => Promise<Row[]>;
+  save: (t: string, c: Col[], batch: Mutation[]) => Promise<void>;
   close: () => void;
 };
-const quote = (id: string) => `"${id.replaceAll('"', '""')}"`;
 const conflict = "记录已变化或没有操作权限，请刷新后重试";
-const ident = /^[\p{L}_][\p{L}_\d]*$/u;
 export function endpoint(kind: string, url: string) {
   const u = new URL(url.trim().replace(/^libsql:/, "https:"));
   if (
+    kind !== "Turso" ||
     u.protocol !== "https:" ||
     u.username ||
     u.password ||
@@ -36,141 +43,84 @@ export function endpoint(kind: string, url: string) {
     u.pathname !== "/" ||
     u.search ||
     u.hash ||
-    !(
-      kind === "Turso"
-        ? /^[\w-]+(?:\.[\w-]+)*\.turso\.io$/
-        : /^[a-z0-9-]+\.supabase\.co$/
-    ).test(u.hostname)
+    !/^[\w-]+(?:\.[\w-]+)*\.turso\.io$/.test(u.hostname)
   )
-    throw Error("请输入服务商提供的项目根地址");
+    throw Error("请输入 Turso 提供的数据库地址");
   return u.origin;
+}
+function mutation(
+  table: string,
+  cols: Col[],
+  { before, changes }: Mutation,
+): Query {
+  const names = Object.keys(changes || {}),
+    args = Object.values(changes || {});
+  if (names.some((n) => !cols.some((c) => c.name === n && (!before || !c.pk))))
+    throw Error("不能修改主键或未知字段");
+  const t = quote(table);
+  if (!before) {
+    if (!names.length) throw Error("请输入内容");
+    return {
+      sql: `INSERT INTO ${t} (${names.map(quote)}) VALUES (${names.map(() => "?")})`,
+      args,
+    };
+  }
+  const pk = cols.filter((x) => x.pk).map((x) => x.name);
+  if (
+    !pk.length ||
+    pk.some(
+      (n) =>
+        before[n] == null ||
+        (typeof before[n] === "number" && !Number.isSafeInteger(before[n])),
+    )
+  )
+    throw Error("无可靠主键");
+  const match = [
+    ...new Set([...pk, ...(changes ? names : cols.map((c) => c.name))]),
+  ]
+    .map((n) => {
+      args.push(before[n]);
+      return quote(n) + " IS ?";
+    })
+    .join(" AND ");
+  const cmd = changes
+    ? `UPDATE ${t} SET ${names.map((n) => quote(n) + "=?")}`
+    : `DELETE FROM ${t}`;
+  return { sql: cmd + " WHERE " + match, args };
 }
 export async function connect(
   s: Source,
   bytes?: Uint8Array,
   create?: { name: string; fields: string[] },
 ): Promise<Adapter> {
-  const token = tokens.get(s.id);
-  if (s.kind !== "SQLite" && !token) throw Error("请先解锁连接");
-  if (s.kind === "Supabase") {
-    const { createClient } = await import("@supabase/supabase-js");
-    const url = endpoint(s.kind, s.url!);
-    if (
-      !/^sb_publishable_/.test(token!) &&
-      (!token!.startsWith("ey") ||
-        JSON.parse(
-          atob(token!.split(".")[1].replaceAll("-", "+").replaceAll("_", "/")),
-        ).role !== "anon")
-    )
-      throw Error("仅支持 Publishable Key 或 anon key");
-    const api = createClient(url, token!, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false,
-      },
-    });
-    const res = await fetch(url + "/rest/v1/", {
-      headers: { apikey: token!, Accept: "application/openapi+json" },
-      redirect: "error",
-    });
-    const defs = res.ok ? (await res.json()).definitions || {} : {};
-    const tables = (s.tables?.length ? s.tables : Object.keys(defs)).filter(
-      (x: string) => ident.test(x),
-    );
-    if (!tables.length)
-      throw Error("未发现开放的表，请手动填写表名并检查 Data API 权限");
-    return {
-      tables,
-      close() {},
-      async columns(t) {
-        const props = defs[t]?.properties;
-        const { error, data } = await api.from(t).select("*").limit(1);
-        if (error) throw Error(error.message);
-        return Object.keys(props || data?.[0] || {}).map((name) => ({
-          name,
-          type: props?.[name]?.format || typeof data?.[0]?.[name],
-          pk: /<pk\/>/.test(props?.[name]?.description || ""),
-        }));
-      },
-      async read(t, c, v, page, search) {
-        const size = v.size || 20;
-        let q = api.from(t).select("*", { count: "exact" });
-        if (v.filter && v.value && ident.test(v.filter))
-          q = q.eq(v.filter, v.value);
-        if (search) {
-          const text = c.filter(
-            (x) => /text|char|string/.test(x.type) && ident.test(x.name),
-          );
-          if (!text.length) throw Error("当前表没有可搜索的文本列");
-          q = q.or(
-            text
-              .map(
-                (x) =>
-                  `${x.name}.ilike."%${search.replace(/["\\]/g, "\\$&")}%"`,
-              )
-              .join(","),
-          );
-        }
-        const order = v.sort || c.find((x) => x.pk)?.name;
-        if (order && ident.test(order))
-          q = q.order(order, { ascending: !v.desc });
-        const { data, count, error } = await q.range(
-          page * size,
-          (page + 1) * size - 1,
-        );
-        if (error) throw Error(error.message);
-        return { rows: data || [], count: count || 0 };
-      },
-      async save(t, c, b, a) {
-        if (!b) {
-          const { error } = await api.from(t).insert(a!);
-          if (error) throw Error(error.message);
-          return;
-        }
-        const keys = c.filter((x) => x.pk);
-        if (
-          !keys.length ||
-          keys.some(
-            (x) =>
-              !ident.test(x.name) ||
-              b[x.name] == null ||
-              (typeof b[x.name] === "number" &&
-                !Number.isSafeInteger(b[x.name])),
-          )
-        )
-          throw Error("缺少可验证主键");
-        let query = a ? api.from(t).update(a) : api.from(t).delete();
-        for (const k of new Set([
-          ...keys.map((x) => x.name),
-          ...Object.keys(a || {}),
-        ])) {
-          if (!ident.test(k)) throw Error("不支持此字段名");
-          query = b[k] == null ? query.is(k, null) : query.eq(k, b[k]);
-        }
-        const { error, data } = await query.select();
-        if (error) throw Error(error.message);
-        if (data?.length !== 1) throw Error(conflict);
-      },
-    };
-  }
-  let run: (
-      sql: string,
-      args?: any[],
-      write?: boolean | "schema",
-    ) => Promise<Row[]>,
+  let run: (sql: string, args?: any[]) => Promise<Row[]>,
+    write: (queries: Query[], ddl?: boolean) => Promise<void>,
     close: () => void;
   if (s.kind === "Turso") {
+    const authToken = tokens.get(s.id);
+    if (!authToken) throw Error("请先解锁连接");
     const { createClient } = await import("@libsql/client/web");
     const client = createClient({
       url: endpoint(s.kind, s.url!),
-      authToken: token,
+      authToken,
       intMode: "number",
     });
-    run = async (sql, args = [], write) => {
-      const result = await client.execute({ sql, args });
-      if (write === true && result.rowsAffected !== 1) throw Error(conflict);
-      return result.rows as Row[];
+    run = async (sql, args = []) =>
+      (await client.execute({ sql, args })).rows as Row[];
+    write = async (queries, ddl) => {
+      if (ddl) {
+        if (queries.length === 1) await client.execute(queries[0]);
+        else await client.batch(queries, "write");
+        return;
+      }
+      const tx = await client.transaction("write");
+      try {
+        const results = await tx.batch(queries);
+        if (results.some((r) => r.rowsAffected !== 1)) throw Error(conflict);
+        await tx.commit();
+      } finally {
+        tx.close();
+      }
     };
     close = () => client.close();
   } else {
@@ -179,16 +129,15 @@ export async function connect(
     const file = await files.get(s.id);
     if (!file && !bytes && !create && s.id !== "demo")
       throw Error("没有找到本地数据库");
-    let db = new SQL.Database(file?.bytes || bytes);
+    let db = new SQL.Database(file?.bytes || bytes),
+      rev = file?.rev || 0;
     if (!file && !bytes) {
-      if (create) {
-        const columns = create.fields.map((f) => quote(f) + " TEXT");
+      if (create)
         db.run(
-          `CREATE TABLE ${quote(create.name)} (id INTEGER PRIMARY KEY,${columns.join(",")})`,
+          `CREATE TABLE ${quote(create.name)} ("_id" INTEGER PRIMARY KEY AUTOINCREMENT,${create.fields.map((f) => quote(f) + " TEXT")})`,
         );
-      } else seed(db);
+      else seed(db);
     }
-    let rev = file?.rev || 0;
     const persist = async (target = db) => {
       const snapshot = target.export();
       await files.db.transaction("rw", files, async () => {
@@ -202,44 +151,41 @@ export async function connect(
     const configure = () =>
       db.run("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
     configure();
-    run = async (sql, args = [], write) => {
-      if (write) {
-        const copy = new SQL.Database(db.export());
-        configure();
-        try {
-          copy.run("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
+    write = async (queries, ddl) => {
+      const copy = new SQL.Database(db.export());
+      configure();
+      try {
+        copy.run("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; BEGIN;");
+        for (const { sql, args } of queries) {
           copy.run(sql, args);
-          if (write === true && copy.getRowsModified() !== 1)
-            throw Error(conflict);
-          await persist(copy);
-          db.close();
-          db = copy;
-          configure();
-          return [];
-        } finally {
-          if (db !== copy) copy.close();
+          if (!ddl && copy.getRowsModified() !== 1) throw Error(conflict);
         }
+        copy.run("COMMIT");
+        await persist(copy);
+        db.close();
+        db = copy;
+        configure();
+      } finally {
+        if (copy !== db) copy.close();
       }
+    };
+    run = async (sql, args = []) => {
       const stmt = db.prepare(sql);
       try {
         stmt.bind(args);
         const rows: Row[] = [];
         while (stmt.step()) {
-          // sql.js supports useBigInt but its DefinitelyTyped declarations omit the second argument.
           const row = (
             stmt as unknown as {
-              getAsObject(p: null, options: { useBigInt: true }): Row;
+              getAsObject(p: null, opts: { useBigInt: true }): Row;
             }
           ).getAsObject(null, { useBigInt: true });
-          for (const [name, value] of Object.entries(row)) {
-            if (typeof value === "bigint") {
-              if (!Number.isSafeInteger(Number(value)))
-                throw Error(
-                  `字段 ${name} 包含超出安全范围的整数，已停止读取以免精度丢失`,
-                );
-              row[name] = Number(value);
+          for (const [n, x] of Object.entries(row))
+            if (typeof x === "bigint") {
+              if (!Number.isSafeInteger(Number(x)))
+                throw Error(`字段 ${n} 超出安全整数范围`);
+              row[n] = Number(x);
             }
-          }
           rows.push(row);
         }
         return rows;
@@ -259,50 +205,72 @@ export async function connect(
       "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND sql NOT LIKE 'CREATE VIRTUAL TABLE%'",
     )
   ).map((r) => String(r.name));
+  const columns = async (t: string): Promise<Col[]> =>
+    (await run(`PRAGMA table_info(${quote(t)})`)).map((r) => ({
+      name: r.name,
+      type: r.type || "TEXT",
+      pk: !!r.pk,
+    }));
   return {
     tables,
     close,
+    columns,
+    async clearTable(t) {
+      if (!tables.includes(t)) throw Error("表已变更");
+      await write([{ sql: `DELETE FROM ${quote(t)}`, args: [] }], true);
+    },
+    async copyTable(t, to) {
+      if (
+        !tables.includes(t) ||
+        !to.trim() ||
+        to.includes("\0") ||
+        /^sqlite_/i.test(to)
+      )
+        throw Error("请检查表名");
+      const cols = await columns(t);
+      const defs = cols.map(
+        (c) =>
+          quote(c.name) +
+          " " +
+          (/INT/i.test(c.type)
+            ? "INTEGER"
+            : /TEXT|CHAR|CLOB/i.test(c.type)
+              ? "TEXT"
+              : /REAL|FLOA|DOUB/i.test(c.type)
+                ? "REAL"
+                : /BLOB/i.test(c.type)
+                  ? "BLOB"
+                  : "NUMERIC"),
+      );
+      const pk = cols.filter((c) => c.pk).map((c) => quote(c.name));
+      if (pk.length) defs.push(`PRIMARY KEY (${pk.join()})`);
+      const names = cols.map((c) => quote(c.name)).join();
+      await write(
+        [
+          { sql: `CREATE TABLE ${quote(to)} (${defs.join()})`, args: [] },
+          {
+            sql: `INSERT INTO ${quote(to)} (${names}) SELECT ${names} FROM ${quote(t)}`,
+            args: [],
+          },
+        ],
+        true,
+      );
+      tables.push(to);
+    },
     async alter(change) {
       if (change.action !== "create" && !tables.includes(change.table))
         throw Error("表已变更，请刷新");
-      await run(statement(change), [], "schema");
+      await write([{ sql: statement(change), args: [] }], true);
       if (change.action === "create") tables.push(change.table);
       if (change.action === "drop")
         tables.splice(tables.indexOf(change.table), 1);
       if (change.action === "rename")
         tables[tables.indexOf(change.table)] = change.name;
     },
-    async columns(t) {
-      return (await run(`PRAGMA table_info(${quote(t)})`)).map((r) => ({
-        name: r.name,
-        type: r.type || "TEXT",
-        pk: !!r.pk,
-      }));
-    },
     async read(t, c, v, page, search) {
       const size = v.size || 20,
-        args: any[] = [],
-        terms: string[] = [];
-      if (search) {
-        terms.push(
-          "(" +
-            c
-              .map(
-                (x) =>
-                  `instr(lower(cast(${quote(x.name)} as text)),lower(?))>0`,
-              )
-              .join(" OR ") +
-            ")",
-        );
-        args.push(...c.map(() => search));
-      }
-      if (v.filter && v.value) {
-        terms.push(`${quote(v.filter)}=?`);
-        args.push(v.value);
-      }
-      const from =
-        ` FROM ${quote(t)}` +
-        (terms.length ? " WHERE " + terms.join(" AND ") : "");
+        { sql, args } = where(c, search, v.rules);
+      const from = ` FROM ${quote(t)}` + sql;
       const order = v.sort
         ? ` ORDER BY ${quote(v.sort)} ${v.desc ? "DESC" : "ASC"}`
         : "";
@@ -316,39 +284,12 @@ export async function connect(
       ]);
       return { count, rows };
     },
-    async save(t, c, b, a) {
-      const names = Object.keys(a || {});
-      if (names.some((n) => !c.some((x) => x.name === n)))
-        throw Error("未知字段");
-      const args = Object.values(a || {});
-      if (!b) {
-        await run(
-          `INSERT INTO ${quote(t)} (${names.map(quote)}) VALUES (${names.map(() => "?")})`,
-          args,
-          true,
-        );
-        return;
-      }
-      const pk = c.filter((x) => x.pk);
-      if (
-        !pk.length ||
-        pk.some(
-          (x) =>
-            b[x.name] == null ||
-            (typeof b[x.name] === "number" && !Number.isSafeInteger(b[x.name])),
-        )
-      )
-        throw Error("无可靠主键");
-      const where = [...new Set([...pk.map((x) => x.name), ...names])]
-        .map((n) => {
-          args.push(b[n]);
-          return quote(n) + " IS ?";
-        })
-        .join(" AND ");
-      const action = a
-        ? `UPDATE ${quote(t)} SET ${names.map((n) => quote(n) + "=?")}`
-        : `DELETE FROM ${quote(t)}`;
-      await run(`${action} WHERE ${where}`, args, true);
+    async summarize(t, c, v, search, p, subset) {
+      const q = aggregate(t, c, v, search, p, subset);
+      return run(q.sql, q.args);
+    },
+    async save(t, c, batch) {
+      if (batch.length) await write(batch.map((m) => mutation(t, c, m)));
     },
   };
 }

@@ -7,9 +7,18 @@ import {
   Braces,
   Wallet,
   Clock3,
+  Percent,
+  Star,
+  SquareCheck,
+  ListChecks,
+  Link,
+  Mail,
+  AlignLeft,
+  ChartNoAxesColumn,
 } from "lucide-react";
 import type { Col, Row } from "./data";
 export function format(c: Col) {
+  if (/bool/i.test(c.type)) return "复选框";
   if (c.name === "订单金额" || c.name === "单价") return "货币";
   if (/姓名/.test(c.name)) return "使用者";
   if (/状态|等级/.test(c.name)) return "单选";
@@ -20,6 +29,14 @@ export function format(c: Col) {
   return "文本";
 }
 export const icons: Record<string, typeof Hash> = {
+  长文本: AlignLeft,
+  百分比: Percent,
+  评分: Star,
+  复选框: SquareCheck,
+  多选: ListChecks,
+  链接: Link,
+  邮箱: Mail,
+  进度: ChartNoAxesColumn,
   文本: CaseSensitive,
   数字: Hash,
   货币: Wallet,
@@ -61,6 +78,41 @@ export function Cell({
       (s.charCodeAt(s.length - 1) || 0) % 6
     ];
   if (v == null) return <span className="dim">NULL</span>;
+  if (type === "复选框")
+    return (
+      <input
+        aria-label={name}
+        type="checkbox"
+        checked={!!Number(v)}
+        readOnly
+        style={{ pointerEvents: "none" }}
+      />
+    );
+  if (type === "进度")
+    return (
+      <progress
+        max={100}
+        value={Number(v)}
+        style={{ width: "75%", accentColor: "var(--teal)" }}
+      />
+    );
+  if (type === "评分")
+    return (
+      <span style={{ color: "#e49b17" }}>
+        {"★".repeat(Math.min(5, Math.max(0, Number(v))))}
+      </span>
+    );
+  if (type === "百分比") return <>{s}%</>;
+  if (type === "多选")
+    return (
+      <>
+        {s.split(/[,，]/).map((x, i) => (
+          <span key={i} className={"pill " + tone}>
+            {x}
+          </span>
+        ))}
+      </>
+    );
   if (type === "单选" && s)
     return (
       <span className={"pill " + (tones[s] || tone)}>
@@ -89,11 +141,32 @@ export function Cell({
   return <>{s}</>;
 }
 export function convert(s: string, c: Col, type: string) {
+  if (type === "复选框") {
+    if (!/^(0|1|true|false|是|否)$/i.test(s))
+      throw Error("复选框仅接受 0、1、是或否");
+    return +/^(1|true|是)$/i.test(s);
+  }
+  if (
+    type === "日期" &&
+    s &&
+    (!/^\d{4}-\d\d-\d\d$/.test(s) ||
+      isNaN(Date.parse(s)) ||
+      new Date(s).toISOString().slice(0, 10) !== s)
+  )
+    throw Error("请输入有效日期 YYYY-MM-DD");
+  if (type === "时间戳" && s && isNaN(Date.parse(s)))
+    throw Error("请输入有效时间");
   if (type === "JSON" || /json/i.test(c.type))
     return JSON.stringify(JSON.parse(s));
-  if (type === "数字" || type === "货币" || format(c) === "数字") {
+  if (
+    ["数字", "货币", "百分比", "进度", "评分"].includes(type) ||
+    format(c) === "数字"
+  ) {
     if (!s.trim()) return null;
     const n = Number(s);
+    if (type === "评分" && (!Number.isInteger(n) || n < 0 || n > 5))
+      throw Error("评分范围 0–5");
+    if (type === "进度" && (n < 0 || n > 100)) throw Error("进度范围 0–100");
     if (
       !Number.isFinite(n) ||
       (/int/i.test(c.type) && !Number.isSafeInteger(n))

@@ -2,12 +2,17 @@ import Dexie, { type Table } from "dexie";
 export type Source = {
   id: string;
   name: string;
-  kind: "SQLite" | "Turso" | "Supabase";
+  kind: "SQLite" | "Turso";
   url?: string;
-  tables?: string[];
   vault?: { salt: Uint8Array; iv: Uint8Array; data: ArrayBuffer };
 };
 export type View = {
+  name?: string;
+  rules?: Group;
+  cards?: CardConfig;
+  panels?: Panel[];
+  frozen?: string;
+  height?: number;
   order?: string[];
   width?: Record<string, number>;
   formats?: Record<string, string>;
@@ -23,9 +28,51 @@ export type View = {
   value?: string;
   size?: number;
 };
+export type Rule = {
+  field: string;
+  op: string;
+  a: string;
+  b?: string;
+  off?: boolean;
+};
+export type Group = { any?: boolean; items: (Rule | Group)[] };
+export type CardConfig = {
+  title?: string;
+  sub?: string;
+  cover?: string;
+  group?: string;
+  fit?: string;
+  ratio?: string;
+  labels?: boolean;
+  empty?: boolean;
+  width?: number;
+  color?: string;
+  border?: boolean;
+};
+export type Panel = {
+  id: string;
+  title: string;
+  kind: string;
+  group: string;
+  metric: string;
+  op: string;
+  period?: string;
+  rules?: Group;
+  scope?: string;
+  color?: string;
+  legend?: boolean;
+  labels?: boolean;
+  wide?: boolean;
+  height?: number;
+  limit?: number;
+  sort?: string;
+};
 const db = new Dexie("freedb.workspace");
 db.version(1).stores({ sources: "id", files: "id", prefs: "id" });
 export const sources: Table<Source, string> = db.table("sources");
+const supported = (s: Source) => s.kind === "SQLite" || s.kind === "Turso";
+export const available = () => sources.filter(supported).toArray();
+export const obsolete = () => sources.filter((s) => !supported(s)).toArray();
 export const files: Table<
   { id: string; bytes: Uint8Array; rev: number },
   string
@@ -66,7 +113,7 @@ export async function initialize() {
       await prefs.put({ id: "initialized" });
     }
   });
-  return sources.toArray();
+  return available();
 }
 export async function adjustView(
   id: string,
@@ -79,28 +126,53 @@ export async function adjustView(
   await db.transaction("rw", prefs, async () => {
     if (column) {
       const p = await prefs.get(old);
-      if (!p?.view) return;
-      const view: View = p.view;
-      for (const prop of ["width", "options", "formats"] as const) {
-        const obj = view[prop];
-        if (!obj || !Object.hasOwn(obj, column)) continue;
-        view[prop] = Object.fromEntries(
-          Object.entries(obj)
-            .filter(([name]) => name !== column || rename)
-            .map(([name, value]) => [name === column ? rename : name, value]),
-        );
+      if (!p) return;
+      for (const view of (p.views ?? (p.view ? [p.view] : [])) as View[]) {
+        function adjust(g?: Group) {
+          if (!g) return;
+          g.items = g.items.filter(
+            (r) => "items" in r || r.field !== column || !!rename,
+          );
+          for (const r of g.items)
+            if ("items" in r) adjust(r);
+            else if (r.field === column) r.field = rename!;
+        }
+        adjust(view.rules);
+        if (view.cards)
+          for (const prop of ["title", "sub", "cover", "group"] as const)
+            if (view.cards[prop] === column) view.cards[prop] = rename;
+        for (const panel of view.panels || []) {
+          adjust(panel.rules);
+          if (panel.group === column) panel.group = rename || "";
+          if (panel.metric === column) panel.metric = rename || "";
+        }
+        for (const prop of ["width", "options", "formats"] as const) {
+          const obj = view[prop];
+          if (!obj || !Object.hasOwn(obj, column)) continue;
+          view[prop] = Object.fromEntries(
+            Object.entries(obj)
+              .filter(([name]) => name !== column || rename)
+              .map(([name, value]) => [name === column ? rename : name, value]),
+          );
+        }
+        for (const prop of ["order", "hidden"] as const)
+          view[prop] = view[prop]
+            ?.filter((n) => n !== column || rename)
+            .map((n) => (n === column ? rename! : n));
+        for (const prop of [
+          "sort",
+          "filter",
+          "chart",
+          "metric",
+          "frozen",
+        ] as const)
+          if (view[prop] === column) view[prop] = rename;
+        if (rename)
+          view.formula = view.formula?.replaceAll(
+            `{${column}}`,
+            () => `{${rename}}`,
+          );
       }
-      for (const prop of ["order", "hidden"] as const)
-        view[prop] = view[prop]
-          ?.filter((n) => n !== column || rename)
-          .map((n) => (n === column ? rename! : n));
-      for (const prop of ["sort", "filter", "chart", "metric"] as const)
-        if (view[prop] === column) view[prop] = rename;
-      if (rename)
-        view.formula = view.formula?.replaceAll(
-          `{${column}}`,
-          () => `{${rename}}`,
-        );
       await prefs.put(p);
     } else {
       for (const suffix of ["", ":scroll"]) {
