@@ -114,7 +114,9 @@ try {
   assert.equal(await fields.first().getAttribute("data-value"), "数值");
   await page.getByLabel("上移规则").last().click();
   await button("应用排序").click();
+  await page.locator("dialog").waitFor({ state: "hidden" });
   await page.locator("th .sortRank").last().waitFor();
+  await page.locator('[data-pos="3:0"]').filter({ hasText: /^2200$/ }).waitFor();
   await page.reload();
   await wait();
   const actual = await page

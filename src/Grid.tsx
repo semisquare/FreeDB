@@ -889,8 +889,8 @@ export default function Grid({
             <SortEditor
               names={names}
               initial={v.sorts}
-              apply={(sorts) => {
-                update({ sorts });
+              apply={async (sorts) => {
+                await update({ sorts });
                 close();
               }}
             />
