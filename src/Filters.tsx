@@ -216,7 +216,9 @@ export function Rules({
                   items={operators}
                   onChange={(op) => patch(i, { op })}
                 />
-                {catalog[x.field] && ["等于", "不等于"].includes(x.op) ? (
+                {catalog[x.field] &&
+                !catalog[x.field].multiple &&
+                ["等于", "不等于"].includes(x.op) ? (
                   <>
                     <Picker
                       field={x.field}

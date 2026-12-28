@@ -117,7 +117,7 @@ export function Cards({
   const groups = new Map<any, Row[]>();
   const catalog = useContext(Choices);
   const display = (field: string, value: any) =>
-    catalog[field] && text(value) ? (
+    catalog[field] && !catalog[field].multiple && text(value) ? (
       <Tag field={field} value={text(value)} />
     ) : (
       text(value)

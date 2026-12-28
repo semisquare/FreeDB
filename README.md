@@ -18,6 +18,11 @@ The production app checks for updates on launch, reconnect and return to the for
 
 ## Data and permissions
 
+### v0.3.3 · Mobile choices
+
+- In Add Record or Edit Record, tap a choice field to open its options inside the form. Tap one option or select several and tap Done. Tap Save Record to write the changes.
+- In edit mode, tap a choice cell to edit it directly. For multiple choices, tap Done to apply or close the panel to cancel.
+
 ### v0.3.1 · Sheets
 
 - New rows stay in memory until submitted with Ctrl+Enter or the check mark. Enter and Tab stage the current cell. Submit before reloading or changing connections. Existing cells still save on blur. Multi-row paste still writes a batch.

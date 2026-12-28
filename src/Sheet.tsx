@@ -870,6 +870,12 @@ export default function Sheet({
                           select({ a: p, b: p });
                           extra([]);
                           if (!edit && r) detail(r);
+                          else if (
+                            edit &&
+                            !lock(p) &&
+                            (t === "单选" || t === "多选")
+                          )
+                            start(p);
                         }
                       }}
                       onContextMenu={(e) => {
@@ -887,7 +893,7 @@ export default function Sheet({
                             cancel={() => setInput(undefined)}
                             onChange={(s) => commit(p, s)}
                           />
-                        ) : t === "单选" ? (
+                        ) : t === "单选" || t === "多选" ? (
                           <Picker
                             inline
                             field={n}

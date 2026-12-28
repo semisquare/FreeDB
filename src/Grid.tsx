@@ -38,6 +38,7 @@ import {
   Choices,
   Picker,
   RecordChoice,
+  splitChoices,
   OptionEditor,
   TypePicker,
 } from "./Choices";
@@ -179,8 +180,12 @@ export default function Grid({
   const list = (c: Col) => [
     ...new Set(
       [
-        ...(v.options?.[c.name] || "").split(/[,，]/).map((x) => x.trim()),
-        ...rows.map((r) => text(r[c.name])),
+        ...splitChoices(v.options?.[c.name] || ""),
+        ...rows.flatMap((r) =>
+          type(c) === "多选"
+            ? splitChoices(text(r[c.name]))
+            : [text(r[c.name])],
+        ),
       ].filter(Boolean),
     ),
   ];
@@ -351,6 +356,14 @@ export default function Grid({
     setSaveError("");
     try {
       await db.save(table, cols, batch);
+      // The editor closes before the page query returns. Show the confirmed
+      // change immediately, only if the same row is still on screen.
+      const { before, changes } = batch[0];
+      if (batch.length === 1 && before && changes) {
+        setRows((current) =>
+          current.map((r) => (r === before ? { ...r, ...changes } : r)),
+        );
+      }
       if (history === "undo") {
         future.current.push(past.current.pop()!);
       } else if (history === "redo") {
@@ -551,8 +564,15 @@ export default function Grid({
     <Choices.Provider
       value={Object.fromEntries(
         cols
-          .filter((c) => type(c) === "单选")
-          .map((c) => [c.name, { items: list(c), colors: v.colors?.[c.name] }]),
+          .filter((c) => ["单选", "多选"].includes(type(c)))
+          .map((c) => [
+            c.name,
+            {
+              items: list(c),
+              colors: v.colors?.[c.name],
+              multiple: type(c) === "多选",
+            },
+          ]),
       )}
     >
       <div className="heading">
@@ -1204,14 +1224,19 @@ export default function Grid({
                       !edit ||
                       (!!row && (c.pk || row[c.name] instanceof Uint8Array)),
                   };
+                const caption =
+                  c.name + (c.required ? " *" : "") + (c.pk ? " · 主键" : "");
+                if (t === "单选" || t === "多选")
+                  return (
+                    <div className="recordChoice" key={c.name}>
+                      {caption}
+                      <RecordChoice field={c.name} {...props} />
+                    </div>
+                  );
                 return (
                   <label key={c.name}>
-                    {c.name}
-                    {c.required ? " *" : ""}
-                    {c.pk ? " · 主键" : ""}
-                    {t === "单选" ? (
-                      <RecordChoice field={c.name} {...props} />
-                    ) : t === "长文本" ? (
+                    {caption}
+                    {t === "长文本" ? (
                       <textarea {...props} />
                     ) : t === "日期" ? (
                       <DateControl {...props} required={c.notNull} />

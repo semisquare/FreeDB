@@ -865,6 +865,13 @@ input[name="token"]::-ms-reveal {
   overflow-wrap: anywhere;
   text-align: left;
 }
+.recordChoice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 13px;
+}
+.recordChoice > .pickTrigger,
 form label > .pickTrigger,
 .rules > .pickTrigger {
   width: 100%;

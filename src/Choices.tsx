@@ -9,7 +9,17 @@ import { createPortal } from "react-dom";
 import { useMenuPosition } from "./menu";
 import { Check, ChevronDown, ArrowUp, ArrowDown, Plus, X } from "lucide-react";
 
-type Catalog = { items: string[]; colors?: Record<string, string> };
+type Catalog = {
+  items: string[];
+  colors?: Record<string, string>;
+  multiple: boolean;
+};
+export function splitChoices(value: string) {
+  return value
+    .split(/[,，]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 export const Choices = createContext<Record<string, Catalog>>({});
 const tones = new Map(
   Object.entries({
@@ -82,9 +92,26 @@ export function Picker({
   filter,
 }: Props) {
   const catalog = useContext(Choices);
-  const choices = items || catalog[field!]?.items || [];
+  const config = field ? catalog[field] : undefined;
+  const multiple = config?.multiple;
+  const recordField = !!field && !inline && !filter;
+  const [pending, setPending] = useState(() => splitChoices(value));
+  // A record has its own Save/Cancel boundary. Keep the submitted value
+  // and visible selection in sync even when the menu loses focus.
+  const selected = recordField && multiple ? splitChoices(value) : pending;
+  function setSelected(next: string[]) {
+    if (recordField) onChange(next.join(","));
+    else setPending(next);
+  }
+  const options = items || config?.items || [];
+  const choices = multiple ? [...new Set([...options, ...selected])] : options;
+  const isSelected = (s: string) =>
+    multiple ? selected.includes(s) : s === value;
+  const shouldShowSheet = () =>
+    !!(separators || (field && inline)) &&
+    matchMedia("(any-pointer: coarse), (max-width: 600px)").matches;
   const [open, setOpen] = useState(!!inline);
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState(() => !!inline && shouldShowSheet());
   const panel = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState("");
   const trigger = useRef<HTMLButtonElement>(null),
@@ -112,18 +139,24 @@ export function Picker({
       trigger.current?.focus({ preventScroll: true });
     }
   }
+  function addChoice() {
+    if (!multiple) return choose(draft.trim());
+    setSelected([...new Set([...selected, ...splitChoices(draft)])]);
+    setDraft("");
+  }
   useLayoutEffect(() => {
     if (!open || !host) return;
     const el = menu.current!,
       anchor = trigger.current!;
-    if (sheet) {
+    if (sheet || recordField) {
       // Touch browsers may leave the text input focused after tapping a button.
       anchor.focus({ preventScroll: true });
-      panel.current!.showModal();
     }
+    if (sheet) panel.current!.showModal();
     const active =
       el.querySelector<HTMLElement>("[aria-selected=true]:enabled") ||
-      el.querySelector<HTMLElement>("button:enabled,input");
+      el.querySelector<HTMLElement>("button:enabled") ||
+      (sheet || recordField ? null : el.querySelector<HTMLElement>("input"));
     active?.focus({ preventScroll: true });
     if (active)
       el.scrollTop = Math.max(0, active.offsetTop - el.clientHeight / 2);
@@ -138,7 +171,7 @@ export function Picker({
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside, true);
     };
-  }, [open, host, sheet]);
+  }, [open, host, sheet, recordField]);
   const display = (s: string) =>
     field ? (
       s ? (
@@ -150,10 +183,9 @@ export function Picker({
       <span className="pickText">{format ? format(s) : s}</span>
     );
   function show() {
-    setSheet(
-      !!separators &&
-        matchMedia("(any-pointer: coarse), (max-width: 600px)").matches,
-    );
+    setSheet(shouldShowSheet());
+    if (multiple && !recordField) setPending(splitChoices(value));
+    setDraft("");
     setOpen(true);
   }
   function popup(content: React.ReactElement) {
@@ -175,7 +207,11 @@ export function Picker({
       >
         <header>
           <strong>{label}</strong>
-          <button type="button" aria-label="关闭类型选择" onClick={close}>
+          <button
+            type="button"
+            aria-label={field ? "关闭选项" : "关闭类型选择"}
+            onClick={close}
+          >
             <X />
           </button>
         </header>
@@ -247,7 +283,11 @@ export function Picker({
                 }
               }}
             >
-              <div role="listbox" aria-label={label}>
+              <div
+                role="listbox"
+                aria-label={label}
+                aria-multiselectable={multiple || undefined}
+              >
                 {choices.map((s) => (
                   <button
                     key={s}
@@ -257,18 +297,28 @@ export function Picker({
                       separators?.includes(s) ? "groupStart" : undefined
                     }
                     disabled={unavailable?.(s)}
-                    aria-selected={s === value}
-                    onClick={() => choose(s)}
+                    aria-selected={isSelected(s)}
+                    onClick={() => {
+                      if (!multiple) return choose(s);
+                      setSelected(
+                        isSelected(s)
+                          ? selected.filter((x) => x !== s)
+                          : [...selected, s],
+                      );
+                    }}
                   >
                     {display(s)}
-                    {s === value && <Check />}
+                    {isSelected(s) && <Check />}
                   </button>
                 ))}
               </div>
               {field && (
                 <>
-                  {value && !filter && (
-                    <button type="button" onClick={() => choose("")}>
+                  {(multiple ? selected.length > 0 : value) && !filter && (
+                    <button
+                      type="button"
+                      onClick={() => (multiple ? setSelected([]) : choose(""))}
+                    >
                       清空选择
                     </button>
                   )}
@@ -281,7 +331,7 @@ export function Picker({
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                           e.preventDefault();
-                          if (draft.trim()) choose(draft.trim());
+                          if (draft.trim()) addChoice();
                         }
                       }}
                     />
@@ -289,11 +339,22 @@ export function Picker({
                       type="button"
                       aria-label="使用输入值"
                       disabled={!draft.trim()}
-                      onClick={() => choose(draft.trim())}
+                      onClick={addChoice}
                     >
                       <Plus />
                     </button>
                   </div>
+                  {multiple && (
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() =>
+                        recordField ? close() : choose(selected.join(","))
+                      }
+                    >
+                      完成
+                    </button>
+                  )}
                 </>
               )}
             </div>,
