@@ -18,9 +18,9 @@ The production app checks for updates on launch, reconnect and return to the for
 
 ## Data and permissions
 
-### v0.3.3 · Mobile choices
+### v0.3.4 · Mobile choices
 
-- In Add Record or Edit Record, tap a choice field to open its options inside the form. Tap one option or select several and tap Done. Tap Save Record to write the changes.
+- In Add Record or Edit Record, use the native dropdown for a single choice or check boxes for multiple choices. To add and select a new option, enter its name and tap +. Tap Save Record to write the changes.
 - In edit mode, tap a choice cell to edit it directly. For multiple choices, tap Done to apply or close the panel to cancel.
 
 ### v0.3.1 · Sheets

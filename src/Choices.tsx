@@ -376,6 +376,97 @@ export function RecordChoice({
   disabled: boolean;
 }) {
   const [value, set] = useState(defaultValue);
+  const catalog = useContext(Choices)[field];
+  // Keep the same controls mounted across rotation and keyboard resizes.
+  const [native] = useState(
+    () =>
+      matchMedia("(any-pointer: coarse), (max-width: 600px)").matches ||
+      ("standalone" in navigator && navigator.maxTouchPoints > 0),
+  );
+  const [added, setAdded] = useState<string[]>([]);
+  const custom = useRef<HTMLInputElement>(null);
+  if (native && catalog) {
+    const { multiple, items } = catalog;
+    const selected = multiple ? splitChoices(value) : [value];
+    const initial = multiple ? splitChoices(defaultValue) : [defaultValue];
+    const options = [
+      ...new Set([...initial, ...items, ...added].filter(Boolean)),
+    ];
+    function add() {
+      const input = custom.current!;
+      const text = input.value.trim();
+      if (!text) return;
+      const values = multiple ? splitChoices(text) : [text];
+      setAdded([...added, ...values]);
+      set(multiple ? [...new Set([...selected, ...values])].join(",") : text);
+      input.value = "";
+      input.blur();
+    }
+    return (
+      <>
+        {multiple ? (
+          <div className="recordChecks" role="group" aria-label={field}>
+            {/* An empty selection must still submit a value when editing. */}
+            <input type="hidden" name={name} value="" disabled={disabled} />
+            {options.map((s) => (
+              <label key={s}>
+                <input
+                  type="checkbox"
+                  name={name}
+                  value={s}
+                  disabled={disabled}
+                  checked={selected.includes(s)}
+                  onChange={(e) =>
+                    set(
+                      (e.target.checked
+                        ? [...selected, s]
+                        : selected.filter((x) => x !== s)
+                      ).join(","),
+                    )
+                  }
+                />
+                {s}
+              </label>
+            ))}
+          </div>
+        ) : (
+          <select
+            className="outline"
+            name={name}
+            aria-label={field}
+            disabled={disabled}
+            value={value}
+            onChange={(e) => set(e.target.value)}
+          >
+            <option value="">请选择</option>
+            {options.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        )}
+        {!disabled && (
+          <div className="recordCustom">
+            <input
+              ref={custom}
+              aria-label={`${field}新建选项`}
+              placeholder="新建选项"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  add();
+                }
+              }}
+            />
+            <button type="button" aria-label={`添加${field}选项`} onClick={add}>
+              <Plus />
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
   return (
     <>
       <input type="hidden" name={name} value={value} disabled={disabled} />

@@ -420,7 +420,11 @@ export default function Grid({
       entries = [];
     try {
       for (const [i, c] of cols.entries()) {
-        const s = f.get(String(i));
+        const name = String(i);
+        const s =
+          type(c) === "多选" && f.has(name)
+            ? f.getAll(name).filter(Boolean).join(",")
+            : f.get(name);
         if (!row && c.required && !s) throw Error(`请填写「${c.name}」`);
         if (typeof s !== "string" || (row ? s === text(row[c.name]) : !s))
           continue;

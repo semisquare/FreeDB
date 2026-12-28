@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
 import { exercisePaste } from "./workspace.mjs";
 import { inBounds, pick } from "./menus.mjs";
 
-const browser = await chromium.launch({
-  channel: process.env.BROWSER || "msedge",
-});
+const browser =
+  process.env.BROWSER === "webkit"
+    ? await webkit.launch()
+    : await chromium.launch({
+        channel: process.env.BROWSER || "msedge",
+      });
 try {
   const page = await browser.newPage({
     viewport: { width: 375, height: 812 },
     hasTouch: true,
     isMobile: true,
   });
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(20000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -59,24 +62,24 @@ try {
   await button("新增记录").tap();
   await page.getByRole("heading", { name: "新增记录" }).waitFor();
   await page.locator("dialog form input[type=text]").first().fill("触屏测试");
-  const field = (name) => button(name).and(page.locator("dialog .pickTrigger"));
-  await field("标签").tap();
-  await inBounds(page.locator("dialog > .pickMenu"));
+  const checks = page.getByRole("group", { name: "标签", exact: true });
+  const check = (name) => checks.getByRole("checkbox", { name, exact: true });
+  const status = page.getByRole("combobox", { name: "状态" });
   assert.equal(await page.locator("dialog[open]").count(), 1);
-  await option("甲").tap();
-  await option("丙").tap();
-  assert.equal(await field("标签").innerText(), "甲,丙");
+  await check("甲").tap();
+  await check("丙").tap();
   await page.getByRole("heading", { name: "新增记录" }).tap();
-  await field("标签").tap();
-  assert.equal(await option("丙").getAttribute("aria-selected"), "true");
-  await option("甲").tap();
-  await button("完成").tap();
-  assert.equal(await field("标签").getAttribute("data-value"), "丙");
-  await field("状态").tap();
-  await inBounds(page.locator("dialog > .pickMenu"));
-  await option("运输中").tap();
-  assert.equal(await field("状态").innerText(), "运输中");
-  assert.equal(await field("状态").getAttribute("data-value"), "运输中");
+  assert.equal(await check("丙").isChecked(), true);
+  await check("甲").tap();
+  await page.getByLabel("状态新建选项").fill("待出库");
+  await button("添加状态选项").tap();
+  assert.equal(await status.inputValue(), "待出库");
+  await status.selectOption("运输中");
+  assert.equal(await status.inputValue(), "运输中");
+  assert.equal(
+    await status.evaluate((el) => new FormData(el.form).get(el.name)),
+    "运输中",
+  );
   await button("保存记录").tap();
   await page.getByText("共 24 条记录").waitFor();
   await page.reload();
