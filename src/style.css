@@ -472,7 +472,8 @@ main {
   border-right: 1px solid var(--line);
   padding-right: 19px;
 }
-i {
+.connected i,
+.pill i {
   display: inline-block;
   width: 7px;
   height: 7px;

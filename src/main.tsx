@@ -35,6 +35,7 @@ import {
   initialize,
   key,
   prefs,
+  notifyConfig,
   removeSource,
   seal,
   sources,
@@ -44,6 +45,7 @@ import {
   type Source,
 } from "./store";
 import Grid from "./Grid";
+import { SyncTools, useSync } from "./SyncTools";
 import { version } from "../package.json";
 import { useUpdates } from "./updates";
 import { field } from "./schema";
@@ -117,7 +119,7 @@ function App() {
     [target, setTarget] = useState<Source>(),
     [kind, setKind] = useState<Source["kind"]>("Turso"),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
+    [operation, setBusy] = useState(false),
     [saving, setSaving] = useState(false),
     [refresh, setRefresh] = useState(0),
     [notice, setNotice] = useState(""),
@@ -140,6 +142,33 @@ function App() {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setNotice(""), 3200);
   };
+  const sync = useSync(
+    db,
+    current?.id,
+    operation || saving || !!modal,
+    async () => {
+      if (!current || db !== active.current) return;
+      const [starred, opened] = await prefs.bulkGet([
+        "stars",
+        "tabs/" + current.id,
+      ]);
+      if (db !== active.current) return;
+      setStars(starred?.items || []);
+      if (opened) {
+        const items = opened.items.filter((n: string) =>
+          db?.tables.includes(n),
+        );
+        const next = items.includes(opened.active)
+          ? opened.active
+          : items.at(-1) || "";
+        if (next !== table || JSON.stringify(items) !== JSON.stringify(tabs))
+          choose(current, next, items);
+      }
+      setRefresh((n) => n + 1);
+    },
+    toast,
+  );
+  const busy = operation || sync.running;
   function refreshApp() {
     if (busy || saving || updates.checking) return;
     if (document.querySelector(".sheet[data-editing]")) {
@@ -209,6 +238,9 @@ function App() {
         },
         { id: "last", idSource: s.id, table: t },
       ])
+      .then(() => {
+        if (sync.options.tabs && s.id === current?.id) notifyConfig(s.id);
+      })
       .catch(() => toast("工作区保存失败"))
       .finally(() => {
         if (closing) setClosingTabs(false);
@@ -348,7 +380,7 @@ function App() {
       ? stars.filter((i) => i !== starKey)
       : [...stars, starKey];
     setStars(items);
-    prefs.put({ id: "stars", items });
+    prefs.put({ id: "stars", items }).then(() => notifyConfig(current!.id));
   }
   async function clearCache() {
     setNewSheet(false);
@@ -449,6 +481,7 @@ function App() {
       setRefresh((n) => n + 1);
       setModal("");
       toast("数据库结构已更新");
+      notifyConfig(id);
     } finally {
       setBusy(false);
     }
@@ -509,6 +542,7 @@ function App() {
                 <button
                   className="icon"
                   aria-label={"管理 " + s.name}
+                  title="管理连接和同步配置"
                   onClick={() => show("管理连接", s)}
                   disabled={busy || saving}
                 >
@@ -527,23 +561,37 @@ function App() {
                       新建数据表
                     </button>
                   )}
-                  {db?.tables.map((t) => (
-                    <button
-                      key={t}
-                      disabled={busy || saving}
-                      onClick={() => choose(s, t)}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        if (!busy && !saving) {
+                  {sync.tables.map((t) => (
+                    <div className="tableLink" key={t}>
+                      <button
+                        title={`${t} · 右键管理与同步`}
+                        disabled={busy || saving}
+                        onClick={() => choose(s, t)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          if (!busy && !saving) {
+                            setActionTable(t);
+                            show("表格操作");
+                          }
+                        }}
+                        className={t === table ? "active" : ""}
+                      >
+                        <Table2 />
+                        {t}
+                      </button>
+                      <button
+                        className="icon"
+                        disabled={busy || saving}
+                        aria-label={`表格操作 ${t}`}
+                        title="管理表格和同步视图"
+                        onClick={() => {
                           setActionTable(t);
                           show("表格操作");
-                        }
-                      }}
-                      className={t === table ? "active" : ""}
-                    >
-                      <Table2 />
-                      {t}
-                    </button>
+                        }}
+                      >
+                        <Ellipsis />
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -770,7 +818,9 @@ function App() {
                       ? stars.filter((n) => n !== k)
                       : [...stars, k];
                   setStars(items);
-                  prefs.put({ id: "stars", items });
+                  prefs
+                    .put({ id: "stars", items })
+                    .then(() => notifyConfig(current.id));
                   close();
                 }}
               >
@@ -778,6 +828,7 @@ function App() {
                   ? "取消收藏"
                   : "添加到收藏"}
               </button>
+              <SyncTools sync={sync} table={actionTable} />
               <button
                 disabled={busy}
                 onClick={async () => {
@@ -1053,11 +1104,17 @@ function App() {
               <b>
                 {target.name} · {target.kind}
               </b>
+              {target.id === current?.id && db ? (
+                <SyncTools sync={sync} />
+              ) : (
+                <small>先打开此连接即可同步全部配置。</small>
+              )}
               <p>
                 {target.url || "浏览器中的 SQLite 数据库，移除前请先下载副本。"}
               </p>
               {target.kind === "SQLite" && (
                 <button
+                  disabled={busy}
                   className="outline"
                   onClick={async () => {
                     const f = await files.get(target.id);
@@ -1071,6 +1128,7 @@ function App() {
               )}
               {target.kind === "Turso" && (
                 <button
+                  disabled={busy}
                   className="outline"
                   onClick={() => {
                     pendingTable.current = undefined;
@@ -1086,6 +1144,7 @@ function App() {
               )}
               {(target.vault || target.saved) && (
                 <button
+                  disabled={busy}
                   className="outline"
                   onClick={async () => {
                     await sources.update(target.id, {
@@ -1106,7 +1165,11 @@ function App() {
                   忘记加密凭证
                 </button>
               )}
-              <button className="danger" onClick={() => forget(target)}>
+              <button
+                disabled={busy}
+                className="danger"
+                onClick={() => forget(target)}
+              >
                 <Trash2 />
                 移除本地连接
               </button>

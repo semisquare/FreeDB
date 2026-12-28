@@ -17,8 +17,11 @@ export type Col = {
 export type Mutation = { before: Row | null; changes: Row | null };
 type Query = { sql: string; args: any[] };
 export type Adapter = {
-  publish: (table: string, config: string) => Promise<void>;
-  pull: (table: string) => Promise<string>;
+  configs: (table?: string) => Promise<Map<string, string>>;
+  publish: (
+    changes: Map<string, string>,
+    before: Map<string, string>,
+  ) => Promise<void>;
   copyTable: (table: string, to: string) => Promise<void>;
   clearTable: (table: string) => Promise<void>;
   tables: string[];
@@ -245,28 +248,44 @@ export async function connect(
   };
   return {
     tables,
-    async publish(table, config) {
-      await write(
-        [
-          {
-            sql: `CREATE TABLE IF NOT EXISTS "_freedb_views_v1" (table_name TEXT PRIMARY KEY, config TEXT NOT NULL)`,
-            args: [],
-          },
-          {
-            sql: `INSERT INTO "_freedb_views_v1" VALUES (?,?) ON CONFLICT(table_name) DO UPDATE SET config=excluded.config`,
-            args: [table, config],
-          },
-        ],
-        true,
+    async configs(table) {
+      const found = await run(
+        `SELECT 1 FROM sqlite_schema WHERE type='table' AND name='_freedb_views_v1'`,
       );
+      if (!found.length) return new Map();
+      const rows = await run(
+        `SELECT table_name,config FROM "_freedb_views_v1"` +
+          (table ? " WHERE table_name=?" : ""),
+        table ? [table] : [],
+      );
+      return new Map(rows.map((row) => [row.table_name, row.config]));
     },
-    async pull(table) {
-      const [item] = await run(
-        `SELECT config FROM "_freedb_views_v1" WHERE table_name=?`,
-        [table],
+    async publish(changes, before) {
+      if (!changes.size) return;
+      if (!before.size)
+        await write(
+          [
+            {
+              sql: `CREATE TABLE IF NOT EXISTS "_freedb_views_v1" (table_name TEXT PRIMARY KEY, config TEXT NOT NULL)`,
+              args: [],
+            },
+          ],
+          true,
+        );
+      // The data writer rolls back the entire batch if any comparison fails.
+      await write(
+        Array.from(changes, ([name, config]) =>
+          before.has(name)
+            ? {
+                sql: `UPDATE "_freedb_views_v1" SET config=? WHERE table_name=? AND config=?`,
+                args: [config, name, before.get(name)],
+              }
+            : {
+                sql: `INSERT OR IGNORE INTO "_freedb_views_v1" (table_name,config) VALUES (?,?)`,
+                args: [name, config],
+              },
+        ),
       );
-      if (!item) throw Error("没有此表的共享配置");
-      return item.config;
     },
     close,
     columns,

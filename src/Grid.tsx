@@ -48,7 +48,8 @@ import { DateControl, DateSettings, defaultValue } from "./Calendar";
 const pendingRows = new WeakMap<Adapter, Map<string, Row>>();
 import { FormulaEditor, ViewTransfer } from "./ViewTools";
 const Dashboard = lazy(() => import("./Chart"));
-const modes = ["表格", "卡片", "看板", "图表"];
+import { initialViews, modes } from "./viewConfig";
+import { notifyConfig } from "./store";
 type Props = {
   db: Adapter;
   id: string;
@@ -190,38 +191,7 @@ export default function Grid({
         if (!alive) return;
         if (!c.length) throw Error("无法读取字段");
         const legacy = p?.view || {};
-        const initial: View[] =
-          p?.views ||
-          modes.map((m) => ({
-            ...legacy,
-            mode: m,
-            name: m,
-            rules:
-              legacy.filter && legacy.value
-                ? {
-                    items: [
-                      { op: "等于", field: legacy.filter, a: legacy.value },
-                    ],
-                  }
-                : undefined,
-          }));
-        for (const view of initial) {
-          if (!view.hidden && c.length > 1)
-            view.hidden = c
-              .filter((x) => x.pk && !x.required && x.name === "_id")
-              .map((x) => x.name);
-          if (c.every((x) => view.hidden?.includes(x.name))) view.hidden = [];
-          view.sorts = (
-            view.sorts ??
-            (view.sort ? [{ field: view.sort, desc: !!view.desc }] : [])
-          ).filter(
-            (s) =>
-              c.some((x) => x.name === s.field) ||
-              view.computed?.some((x) => x.name === s.field),
-          );
-          delete view.sort;
-          delete view.desc;
-        }
+        const initial = initialViews(c, p);
         preferred.current = p?.preferred;
         const i = initial.findIndex(
           (x) => x.name === (p?.preferred || p?.active || legacy.mode),
@@ -256,6 +226,7 @@ export default function Grid({
         active: items[i].name,
         preferred: preferred.current,
       })
+      .then(() => notifyConfig(id))
       .catch(() => toast("保存视图失败，请检查本机空间"));
     return pendingView.current;
   }
@@ -507,7 +478,10 @@ export default function Grid({
         rules: f.has("inherit") ? v.rules : undefined,
         sorts: f.has("inherit") ? v.sorts : undefined,
       };
-      choose([...views, { ...base, name, mode: m }], views.length);
+      choose(
+        [...views, { ...base, name, mode: m, syncId: crypto.randomUUID() }],
+        views.length,
+      );
     } else {
       if (preferred.current === views[target].name) preferred.current = name;
       choose(
@@ -951,6 +925,7 @@ export default function Grid({
                           ...views,
                           {
                             ...structuredClone(views[target]),
+                            syncId: crypto.randomUUID(),
                             name:
                               views[target].name +
                               " 副本 " +
@@ -1000,7 +975,7 @@ export default function Grid({
           )}
           {modal === "管理视图" && (
             <ViewTransfer
-              {...{ db, table, views, toast }}
+              {...{ table, views }}
               cols={physicalCols}
               apply={(items) => {
                 preferred.current = undefined;

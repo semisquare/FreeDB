@@ -42,7 +42,7 @@ try {
     await btn("管理视图").click();
     await page
       .locator("dialog summary")
-      .getByText(/迁移与同步/)
+      .getByText(/导入导出/)
       .click();
   };
   await transfer();
@@ -58,13 +58,29 @@ try {
   );
   assert.deepEqual(Object.keys(config), ["version", "table", "views"]);
   page.on("dialog", (d) => d.accept());
-  await btn("上传到数据库").click();
-  await page.getByText("共享视图已更新").waitFor();
+  await btn("关闭").click();
+  await page
+    .locator(".branch")
+    .getByText("T1", { exact: true })
+    .click({ button: "right" });
+  await btn("上传全部视图").click();
+  await page
+    .locator(".syncBox")
+    .getByText(/上传完成/)
+    .waitFor();
   await btn("关闭").click();
   await pick(page, "结果汇总", "平均值");
   await total("11");
-  await transfer();
-  await btn("从数据库载入").click();
+  await page
+    .locator(".branch")
+    .getByText("T1", { exact: true })
+    .click({ button: "right" });
+  await btn("下载全部视图").click();
+  await page
+    .locator(".syncBox")
+    .getByText(/下载完成/)
+    .waitFor();
+  await btn("关闭").click();
   await total("253");
   const v = config.views.find((v) => v.mode === "图表");
   const panel = {

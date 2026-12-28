@@ -149,6 +149,7 @@ export function ViewBar({
     <div className="viewBar">
       <button
         aria-label="向左滚动视图"
+        title="向左滚动视图"
         disabled={!edges[0]}
         onClick={() =>
           rail.current?.scrollBy({ left: -240, behavior: "smooth" })
@@ -213,6 +214,7 @@ export function ViewBar({
       </nav>
       <button
         aria-label="向右滚动视图"
+        title="向右滚动视图"
         disabled={!edges[1]}
         onClick={() =>
           rail.current?.scrollBy({ left: 240, behavior: "smooth" })
@@ -220,10 +222,10 @@ export function ViewBar({
       >
         <ChevronRight />
       </button>
-      <button aria-label="新建视图" onClick={add}>
+      <button aria-label="新建视图" title="新建视图" onClick={add}>
         <Plus />
       </button>
-      <div className="viewList">
+      <div className="viewList" title="全部视图">
         <List />
         <Picker
           label="全部视图"
@@ -232,7 +234,11 @@ export function ViewBar({
           onChange={(name) => select(views.findIndex((v) => v.name === name))}
         />
       </div>
-      <button aria-label="管理视图" onClick={() => manage(index)}>
+      <button
+        aria-label="管理视图"
+        title="管理当前视图"
+        onClick={() => manage(index)}
+      >
         <Ellipsis />
       </button>
     </div>

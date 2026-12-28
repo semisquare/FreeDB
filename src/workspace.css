@@ -62,10 +62,58 @@
   top: 30%;
   bottom: 30%;
   right: 3px;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid transparent;
 }
 .viewSize:hover:after {
   border-color: var(--teal);
+}
+.syncBox {
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.syncBox small,
+.syncBox .stat span {
+  overflow-wrap: anywhere;
+}
+.syncButtons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.syncButtons button {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.syncBox .flag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.syncBox .flag input {
+  width: auto;
+}
+.syncBox summary {
+  font-size: 13px;
+}
+.syncBox[role="alert"] {
+  color: var(--teal);
+}
+.tableLink {
+  display: flex;
+  align-items: center;
+}
+.tableLink button.icon {
+  flex: 0 0 30px;
+  justify-content: center;
+  padding: 0;
+}
+@media (hover: hover) {
+  .tableLink:not(:hover):not(:focus-within) .icon {
+    opacity: 0;
+  }
 }
 .viewBar > button,
 .viewList {

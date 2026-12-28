@@ -8,6 +8,7 @@ export type Source = {
   saved?: { key: CryptoKey; iv: Uint8Array; data: ArrayBuffer };
 };
 export type View = {
+  syncId?: string;
   showTotals?: boolean;
   totalScope?: string;
   tabWidth?: number;
@@ -106,12 +107,21 @@ export const files: Table<
   string
 > = db.table("files");
 export const prefs = db.table("prefs");
+export function notifyConfig(id: string) {
+  window.dispatchEvent(new CustomEvent("freedb:config", { detail: id }));
+}
 export const key = (id: string, table: string) => id + ":" + table;
 export async function removeSource(id: string) {
   await db.transaction("rw", [sources, files, prefs], async () => {
     await sources.delete(id);
     await files.delete(id);
     await prefs.delete("tabs/" + id);
+    await prefs.bulkDelete([
+      "sync/" + id,
+      "settings/" + id,
+      "backup/" + id,
+      "order/" + id,
+    ]);
     await prefs
       .where("id")
       .startsWith(id + ":")

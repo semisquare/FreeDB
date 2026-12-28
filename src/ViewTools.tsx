@@ -138,6 +138,7 @@ export function decode(raw: string, cols: Col[]) {
       if (arr !== undefined && !Array.isArray(arr))
         throw Error("视图列表格式错误");
     strings([
+      v.syncId,
       v.mode,
       v.name,
       v.formula,
@@ -215,20 +216,22 @@ export function decode(raw: string, cols: Col[]) {
       aggregate("check", all, v, "", p);
     }
   }
+  if (
+    new Set(views.map((v) => v.syncId ?? "name:" + v.name)).size !==
+    views.length
+  )
+    throw Error("重复的视图标识");
   return views;
 }
 
 export function ViewTransfer({
-  db,
   table,
   cols,
   views,
   apply,
-  toast,
-}: Props & {
+}: Omit<Props, "db"> & {
   views: View[];
   apply: (items: View[]) => void;
-  toast: (s: string) => void;
 }) {
   const [error, fail] = useState(""),
     [busy, set] = useState(false);
@@ -255,7 +258,7 @@ export function ViewTransfer({
   }
   return (
     <details>
-      <summary>迁移与同步 · 本表全部视图</summary>
+      <summary>导入导出 · 本表全部视图</summary>
       <fieldset className="stack" disabled={busy}>
         <button
           onClick={() =>
@@ -284,24 +287,8 @@ export function ViewTransfer({
           />
         </label>
         <small>
-          手动同步。上传会创建 _freedb_views_v1
-          并覆盖本表共享配置。数据库用户可以读取筛选值等设置。不含连接凭证或数据行。
+          右键侧栏表名可同步本表，数据库名称旁的「…」可同步全部配置。
         </small>
-        <button
-          onClick={() =>
-            run(async () => {
-              if (!confirm("确认写入数据库并覆盖此表的共享视图配置？")) return;
-              decode(raw, cols);
-              await db.publish(table, raw);
-              toast("共享视图已更新");
-            })
-          }
-        >
-          上传到数据库
-        </button>
-        <button onClick={() => run(async () => load(await db.pull(table)))}>
-          从数据库载入
-        </button>
       </fieldset>
       {error && <div className="error">{error}</div>}
     </details>
