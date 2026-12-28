@@ -871,35 +871,6 @@ input[name="token"]::-ms-reveal {
   gap: 6px;
   font-size: 13px;
 }
-.recordChoice select,
-.recordCustom input {
-  min-width: 0;
-  min-height: 44px;
-  font-size: 16px;
-  color: var(--fg);
-}
-.recordChecks {
-  max-height: 35dvh;
-  overflow: auto;
-}
-.recordChecks label,
-.recordCustom {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  overflow-wrap: anywhere;
-}
-.recordChecks input[type="checkbox"] {
-  flex: none;
-  width: 20px;
-  height: 20px;
-}
-.recordCustom button {
-  min-width: 44px;
-  min-height: 44px;
-}
 .recordChoice > .pickTrigger,
 form label > .pickTrigger,
 .rules > .pickTrigger {

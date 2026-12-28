@@ -8,19 +8,9 @@ const src = new URL("../src/", import.meta.url);
 for (const file of readdirSync(src, { recursive: true }).filter((f) =>
   f.endsWith(".tsx"),
 )) {
-  const source = readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8");
-  // Only mobile record forms use an OS picker; scripts/choices.mjs checks
-  // its submitted value. All other dropdowns must remain viewport-aware.
-  const selects = [...source.matchAll(/<select\b/g)];
-  if (file === "Choices.tsx") {
-    assert.equal(selects.length, 1);
-    assert.ok(selects[0].index > source.indexOf("export function RecordChoice("));
-    assert.ok(selects[0].index < source.indexOf("export function OptionEditor("));
-    continue;
-  }
-  assert.equal(
-    selects.length,
-    0,
+  assert.doesNotMatch(
+    readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8"),
+    /<select\b/,
     `${file}: use Picker for viewport-aware dropdowns`,
   );
 }

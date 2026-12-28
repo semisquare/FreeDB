@@ -21,11 +21,21 @@ try {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const option = (name) => page.getByRole("option", { name, exact: true });
   const cell = (x, y = 0) => page.locator(`[data-pos="${x}:${y}"]`);
+  const field = (name) =>
+    button(name).and(page.locator(".recordChoice .pickTrigger"));
+  async function checkMenu() {
+    const menu = page.locator(".typeSheet .pickMenu");
+    await inBounds(menu);
+    assert.equal(
+      await menu.locator("input, .customChoice, .lucide-plus").count(),
+      0,
+    );
+  }
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:4173/");
   await exercisePaste(page, { columns: true });
   await button("编辑").tap();
   await cell(2).tap();
-  await inBounds(page.locator(".typeSheet .pickMenu"));
+  await checkMenu();
   const next =
     (await cell(2).getAttribute("title")) === "运输中" ? "已完成" : "运输中";
   // Capture the first render after dismissal, before a later fetch can mask a stale cell.
@@ -46,7 +56,7 @@ try {
   await page.locator("dialog [name=options]").fill("甲，乙,丙");
   await page.locator("dialog .primary").tap();
   await cell(4).tap();
-  await inBounds(page.locator(".typeSheet .pickMenu"));
+  await checkMenu();
   await option("甲").tap();
   await option("乙").tap();
   await button("完成").tap();
@@ -62,24 +72,19 @@ try {
   await button("新增记录").tap();
   await page.getByRole("heading", { name: "新增记录" }).waitFor();
   await page.locator("dialog form input[type=text]").first().fill("触屏测试");
-  const checks = page.getByRole("group", { name: "标签", exact: true });
-  const check = (name) => checks.getByRole("checkbox", { name, exact: true });
-  const status = page.getByRole("combobox", { name: "状态" });
-  assert.equal(await page.locator("dialog[open]").count(), 1);
-  await check("甲").tap();
-  await check("丙").tap();
-  await page.getByRole("heading", { name: "新增记录" }).tap();
-  assert.equal(await check("丙").isChecked(), true);
-  await check("甲").tap();
-  await page.getByLabel("状态新建选项").fill("待出库");
-  await button("添加状态选项").tap();
-  assert.equal(await status.inputValue(), "待出库");
-  await status.selectOption("运输中");
-  assert.equal(await status.inputValue(), "运输中");
-  assert.equal(
-    await status.evaluate((el) => new FormData(el.form).get(el.name)),
-    "运输中",
-  );
+  await field("标签").tap();
+  await checkMenu();
+  await option("甲").tap();
+  await option("丙").tap();
+  await button("完成").tap();
+  assert.equal((await field("标签").innerText()).trim(), "甲,丙");
+  await field("标签").tap();
+  await option("甲").tap();
+  await button("完成").tap();
+  await field("状态").tap();
+  await checkMenu();
+  await option("运输中").tap();
+  assert.equal((await field("状态").innerText()).trim(), "运输中");
   await button("保存记录").tap();
   await page.getByText("共 24 条记录").waitFor();
   await page.reload();
@@ -89,6 +94,15 @@ try {
   await cell(4, 3).getByText("丙").waitFor();
   assert.equal(await cell(2, 3).getAttribute("title"), "运输中");
   await button("编辑").tap();
+  await button("记录详情").nth(3).tap();
+  await field("状态").tap();
+  await checkMenu();
+  await button("清空选择").tap();
+  assert.equal((await field("状态").innerText()).trim(), "请选择");
+  await field("状态").tap();
+  await option("已完成").tap();
+  await button("保存记录").tap();
+  await cell(2, 3).getByText("已完成").waitFor();
   await cell(2, 4).tap();
   await option("已完成").tap();
   await cell(2, 4).getByText("已完成").waitFor();

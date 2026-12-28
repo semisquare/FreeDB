@@ -108,7 +108,7 @@ export function Picker({
   const isSelected = (s: string) =>
     multiple ? selected.includes(s) : s === value;
   const shouldShowSheet = () =>
-    !!(separators || (field && inline)) &&
+    !!(separators || (field && !filter)) &&
     matchMedia("(any-pointer: coarse), (max-width: 600px)").matches;
   const [open, setOpen] = useState(!!inline);
   const [sheet, setSheet] = useState(() => !!inline && shouldShowSheet());
@@ -139,10 +139,8 @@ export function Picker({
       trigger.current?.focus({ preventScroll: true });
     }
   }
-  function addChoice() {
-    if (!multiple) return choose(draft.trim());
-    setSelected([...new Set([...selected, ...splitChoices(draft)])]);
-    setDraft("");
+  function applyFilterValue() {
+    if (draft.trim()) choose(draft.trim());
   }
   useLayoutEffect(() => {
     if (!open || !host) return;
@@ -322,28 +320,33 @@ export function Picker({
                       清空选择
                     </button>
                   )}
-                  <div className="customChoice">
-                    <input
-                      aria-label={filter ? "自定义筛选值" : "新建选项"}
-                      placeholder={filter ? "输入其他值" : "新建选项"}
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                          e.preventDefault();
-                          if (draft.trim()) addChoice();
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      aria-label="使用输入值"
-                      disabled={!draft.trim()}
-                      onClick={addChoice}
-                    >
-                      <Plus />
-                    </button>
-                  </div>
+                  {!filter && choices.length === 0 && (
+                    <p>暂无选项，请在字段设置中添加。</p>
+                  )}
+                  {filter && (
+                    <div className="customChoice">
+                      <input
+                        aria-label="自定义筛选值"
+                        placeholder="输入其他值"
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            applyFilterValue();
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        aria-label="使用输入值"
+                        disabled={!draft.trim()}
+                        onClick={applyFilterValue}
+                      >
+                        <Plus />
+                      </button>
+                    </div>
+                  )}
                   {multiple && (
                     <button
                       type="button"
@@ -376,97 +379,6 @@ export function RecordChoice({
   disabled: boolean;
 }) {
   const [value, set] = useState(defaultValue);
-  const catalog = useContext(Choices)[field];
-  // Keep the same controls mounted across rotation and keyboard resizes.
-  const [native] = useState(
-    () =>
-      matchMedia("(any-pointer: coarse), (max-width: 600px)").matches ||
-      ("standalone" in navigator && navigator.maxTouchPoints > 0),
-  );
-  const [added, setAdded] = useState<string[]>([]);
-  const custom = useRef<HTMLInputElement>(null);
-  if (native && catalog) {
-    const { multiple, items } = catalog;
-    const selected = multiple ? splitChoices(value) : [value];
-    const initial = multiple ? splitChoices(defaultValue) : [defaultValue];
-    const options = [
-      ...new Set([...initial, ...items, ...added].filter(Boolean)),
-    ];
-    function add() {
-      const input = custom.current!;
-      const text = input.value.trim();
-      if (!text) return;
-      const values = multiple ? splitChoices(text) : [text];
-      setAdded([...added, ...values]);
-      set(multiple ? [...new Set([...selected, ...values])].join(",") : text);
-      input.value = "";
-      input.blur();
-    }
-    return (
-      <>
-        {multiple ? (
-          <div className="recordChecks" role="group" aria-label={field}>
-            {/* An empty selection must still submit a value when editing. */}
-            <input type="hidden" name={name} value="" disabled={disabled} />
-            {options.map((s) => (
-              <label key={s}>
-                <input
-                  type="checkbox"
-                  name={name}
-                  value={s}
-                  disabled={disabled}
-                  checked={selected.includes(s)}
-                  onChange={(e) =>
-                    set(
-                      (e.target.checked
-                        ? [...selected, s]
-                        : selected.filter((x) => x !== s)
-                      ).join(","),
-                    )
-                  }
-                />
-                {s}
-              </label>
-            ))}
-          </div>
-        ) : (
-          <select
-            className="outline"
-            name={name}
-            aria-label={field}
-            disabled={disabled}
-            value={value}
-            onChange={(e) => set(e.target.value)}
-          >
-            <option value="">请选择</option>
-            {options.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        )}
-        {!disabled && (
-          <div className="recordCustom">
-            <input
-              ref={custom}
-              aria-label={`${field}新建选项`}
-              placeholder="新建选项"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  add();
-                }
-              }}
-            />
-            <button type="button" aria-label={`添加${field}选项`} onClick={add}>
-              <Plus />
-            </button>
-          </div>
-        )}
-      </>
-    );
-  }
   return (
     <>
       <input type="hidden" name={name} value={value} disabled={disabled} />

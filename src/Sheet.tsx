@@ -288,7 +288,11 @@ export default function Sheet({
     }
     cancel.current = false;
     setInput(p);
-    setDraft(initial ?? text(value(p)));
+    setDraft(
+      type(c) === "单选" || type(c) === "多选"
+        ? text(value(p))
+        : initial ?? text(value(p)),
+    );
   }
   async function commit(p: Point, s: string, dx = 0, dy = 0) {
     if (cancel.current) return;

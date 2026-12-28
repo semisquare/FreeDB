@@ -18,9 +18,9 @@ The production app checks for updates on launch, reconnect and return to the for
 
 ## Data and permissions
 
-### v0.3.4 · Mobile choices
+### v0.3.5 · Choice fields
 
-- In Add Record or Edit Record, use the native dropdown for a single choice or check boxes for multiple choices. To add and select a new option, enter its name and tap +. Tap Save Record to write the changes.
+- Add Record, Edit Record and table cells use the same picker as field settings. Select an option or check several and tap Done, then tap Save Record. Add or edit options in field settings.
 - In edit mode, tap a choice cell to edit it directly. For multiple choices, tap Done to apply or close the panel to cancel.
 
 ### v0.3.1 · Sheets
